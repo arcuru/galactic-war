@@ -4,6 +4,9 @@ Galactic War is designed as a modular, high-performance system built in Rust. Th
 
 ## System Overview
 
+This diagram includes proposed clients. The current server exposes a browser
+interface, not a public JSON or WebSocket API.
+
 ```mermaid
 graph TB
     subgraph "Client Layer"
@@ -106,10 +109,8 @@ The server binary provides network access to the game library:
 
 **HTTP Server (Axum)**
 
-- REST API for all game operations
-- WebSocket connections for real-time updates
-- Static file serving for web frontend
-- JSON-based communication protocol
+- Server-rendered HTML for the browser UI
+- Form submissions for registration, login, and joining a galaxy
 
 **Multi-Galaxy Support**
 
@@ -117,7 +118,7 @@ The server binary provides network access to the game library:
 - Configurable galaxy parameters
 - Isolated game states
 
-**Authentication System** (Planned)
+**Authentication System**
 
 - User account management
 - Session handling
@@ -125,14 +126,8 @@ The server binary provides network access to the game library:
 
 ### Web Frontend
 
-Browser-based interface for game interaction:
-
-**Single Page Application**
-
-- Modern web technologies (HTML5, CSS3, JavaScript)
-- Real-time updates via WebSocket
-- Responsive design for mobile devices
-- Intuitive user interface
+The server renders HTML pages for browsing galaxies, viewing systems, and
+managing accounts. See the [web interface](./api.md) for local startup.
 
 ## Design Principles
 
@@ -199,7 +194,7 @@ sequenceDiagram
     DB-->>PM: Confirm save
 ```
 
-### Real-Time Tick Processing
+### Proposed Real-Time Tick Processing
 
 ```mermaid
 sequenceDiagram
@@ -282,8 +277,8 @@ Dockerized deployment for easy scaling:
 
 ```bash
 # Build and run with Docker
-task build:docker
-task run:docker
+docker build -t galactic-war .
+docker run --rm -p 127.0.0.1:3050:3050 galactic-war
 ```
 
 ```mermaid

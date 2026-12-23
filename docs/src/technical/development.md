@@ -6,11 +6,8 @@ _This section provides information for developers interested in contributing to 
 
 ### Prerequisites
 
-- **Rust** (latest stable version)
-- **Cargo** (included with Rust)
-- **Git** for version control
-- **Task** (task runner, see [taskfile.dev](https://taskfile.dev/installation/))
-- **mdbook** for documentation (optional)
+- Git and Nix with flakes enabled. The development shell provides the pinned
+  Rust toolchain, Just, cargo-nextest, and documentation tools.
 
 ### Clone and Build
 
@@ -18,26 +15,31 @@ _This section provides information for developers interested in contributing to 
 # Clone the repository
 git clone https://github.com/arcuru/galactic-war.git
 cd galactic-war
+nix develop
 
-# Build the entire workspace
-task build  # or: cargo build --workspace
+# List recipes (also: just --list)
+just
 
-# Build specific crates
-task build:lib  # or: cargo build -p galactic-war
-task build:bin  # or: cargo build -p galactic-war-bin
+# Build, test with Nextest, and run strict workspace Clippy
+just dev
 
-# Run tests across workspace
-task test  # or: cargo nextest run --workspace
+# Run pieces individually or check formatting without writing
+just build
+just test
+just lint clippy
+just fmt check
 
-# Start the development server with persistent database
-task dev
-
-# Or run normally (in-memory database)
-task run  # or: cargo run --bin galactic-war
-
-# See all available commands
-task --list
+# Build the book (docs/book/) and Rust docs (target/doc/)
+just docs
 ```
+
+`just fmt` applies Rust and Nix formatting. The existing Nix checks (including
+dependency audit and pre-commit checks in a disposable build tree) are still
+available via `nix flake check` or as individual outputs listed by `nix flake show`.
+
+`just dev` does not start the game. To run the web server explicitly, use
+`just serve` and open <http://localhost:3050/>. The server binds to all
+interfaces on port 3050; only use it in a trusted environment.
 
 ### Development Dependencies
 
@@ -69,11 +71,10 @@ Contains the core game logic as a reusable library:
 ### Binary Crate (`crates/bin/`)
 
 **Package name**: `galactic-war-bin` (produces `galactic-war` binary)  
-HTTP server that exposes the library via REST API:
+HTTP server that exposes the library through the web UI:
 
 - Web server setup with Axum (`src/main.rs`)
-- API route definitions and handlers
-- Static file serving and templating
+- Browser routes and HTML handlers
 - Configuration loading and environment setup
 
 ### Configuration System (`src/config.rs`)
@@ -129,7 +130,7 @@ Real-time database persistence system (optional, enabled with 'db' feature):
 
 ### Code Style
 
-- Follow standard Rust formatting (`cargo fmt`)
+- Follow standard Rust formatting (`just fmt`)
 - Use meaningful variable and function names
 - Add documentation comments for public APIs
 - Include unit tests for new functionality
@@ -158,8 +159,8 @@ When reporting bugs or suggesting features:
 **Environment Setup**
 
 ```bash
-# Use development mode (recommended)
-task dev  # Creates persistent dev database at .cache/galactic-war/dev.db
+# Start the server with a persistent dev database under .cache/galactic-war/
+just serve
 
 # Or manually set environment variables
 export DATABASE_URL=sqlite:.cache/galactic-war/dev.db
@@ -177,25 +178,19 @@ The binary crate automatically includes database features by default.
 **Database Migrations**
 
 ```bash
-# Run with automatic migrations (default)
-cargo run --bin galactic-war
+# Start the development server (runs migrations automatically)
+just serve
 
 # Check migration status
 cargo install sqlx-cli
-sqlx migrate info --database-url sqlite:galactic_war.db
+sqlx migrate info --source crates/lib/migrations --database-url sqlite:.cache/galactic-war/dev.db
 ```
 
 **Development Database**
 
 ```bash
-# Use development mode (creates .cache/galactic-war/dev.db)
-task dev
-
-# Reset development database
-rm -rf .cache/galactic-war/ && task dev
-
 # Use custom database location
-DATABASE_URL=sqlite:custom.db task run
+DATABASE_URL=sqlite:.cache/galactic-war/custom.db just serve
 ```
 
 ### Testing Database Features
@@ -245,7 +240,7 @@ async fn test_my_feature() {
 
 ```bash
 # Enable detailed persistence logging
-RUST_LOG=galactic_war::persistence=debug task dev
+RUST_LOG=galactic_war::persistence=debug just serve
 
 # Check database contents directly
 sqlite3 .cache/galactic-war/dev.db ".tables"
@@ -255,11 +250,11 @@ sqlite3 .cache/galactic-war/dev.db "SELECT * FROM galaxies;"
 **Performance Testing**
 
 ```bash
-# Test with frequent saves (task dev already uses 5-second interval)
-GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=1 task dev
+# Test with more frequent saves (just serve defaults to 5 seconds)
+GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=1 just serve
 
 # Monitor save performance
-RUST_LOG=galactic_war::persistence=info task dev
+RUST_LOG=galactic_war::persistence=info just serve
 ```
 
 ## Testing Strategy
@@ -268,28 +263,23 @@ RUST_LOG=galactic_war::persistence=info task dev
 
 ```bash
 # Run all tests across workspace
-task test  # or: cargo nextest run --workspace
+just test
 
 # Run tests for specific crate
-task test:lib  # or: cargo nextest run -p galactic-war
-task test:bin  # or: cargo nextest run -p galactic-war-bin
+cargo nextest run --locked -p galactic-war
+cargo nextest run --locked -p galactic-war-bin
 
 # Run specific test module
 cargo nextest run -p galactic-war system
 
 # Run with output
-cargo nextest run --workspace -- --nocapture
+just test --no-capture
 ```
 
 ### Integration Tests
 
-Test the complete system with various configurations:
-
-```bash
-# Test with different galaxy configs (from binary crate)
-cargo run --bin galactic-war -- --config galaxies/classic.yaml
-cargo run --bin galactic-war -- --config galaxies/blitz.yaml
-```
+The server embeds its galaxy creation config at build time; it does not accept a
+`--config` argument. See [Galaxy Configuration](../game-details/galaxy-config.md).
 
 ### Configuration Testing
 
@@ -304,33 +294,15 @@ systems:
   # ... minimal structure definitions
 ```
 
-## API Development
+## Web Development
 
 ### Adding New Endpoints
 
 1. Define the route in `crates/bin/src/main.rs`
 2. Implement the handler function
 3. Add appropriate error handling
-4. Update API documentation
+4. Update the [web interface documentation](./api.md)
 5. Add integration tests
-
-### WebSocket Updates
-
-Real-time updates are sent via WebSocket when:
-
-- System state changes
-- Events complete
-- Errors occur
-
-Example WebSocket event:
-
-```rust
-// In your update function
-websocket_send(SystemUpdate {
-    system: coords,
-    data: updated_system_info,
-});
-```
 
 ## Performance Considerations
 
@@ -350,8 +322,7 @@ websocket_send(SystemUpdate {
 
 ### Network Optimization
 
-- Minimize API response sizes
-- Use WebSocket for real-time updates
+- Minimize HTTP response sizes
 - Implement appropriate caching headers
 - Consider request rate limiting
 
@@ -368,8 +339,6 @@ websocket_send(SystemUpdate {
 
 - Docker containers for easy deployment
 - Configuration via environment variables
-- Health check endpoints
-- Graceful shutdown handling
 
 ### Docker Compose Example
 
@@ -381,35 +350,19 @@ services:
   galactic-war:
     image: galactic-war:latest
     ports:
-      - "3050:3050"
+      - "127.0.0.1:3050:3050"
     volumes:
       - ./data:/app/data
-      - ./galaxies:/app/galaxies
     environment:
-      - GALACTIC_WAR_PERSISTENCE=true
-      - GALACTIC_WAR_AUTO_SAVE_INTERVAL=30
-      - GALACTIC_WAR_WRITE_COALESCING=true
       - DATABASE_URL=sqlite:/app/data/galactic_war.db
       - RUST_LOG=info
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3050/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-volumes:
-  data:
-    driver: local
 ```
 
 This configuration:
 
-- Maps port 3050 for web access
+- Maps port 3050 on loopback for web access
 - Persists database in `./data/` directory
-- Mounts galaxy configurations from `./galaxies/`
-- Enables auto-save every 30 seconds
-- Includes health checks for monitoring
 - Automatically restarts on failure
 
 ## Future Development Areas

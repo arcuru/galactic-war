@@ -196,7 +196,7 @@ DATABASE_URL=sqlite:production.db
 GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=60
 GWAR_PERSISTENCE_WRITE_COALESCING=true
 
-# Development with frequent saves (or use task dev)
+# Development with frequent saves (the defaults for just serve)
 DATABASE_URL=sqlite:.cache/galactic-war/dev.db
 GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=5
 RUST_LOG=info
@@ -371,31 +371,28 @@ All related changes are saved in single transactions:
 ### Basic Setup
 
 ```bash
-# Start with default persistence
-task run  # or: cargo run --bin galactic-war
-
-# Development mode (recommended - creates persistent dev database)
-task dev
+# Start the server with a persistent dev database
+just serve
 
 # Custom database location
-DATABASE_URL=sqlite:custom.db task run
+DATABASE_URL=sqlite:.cache/galactic-war/custom.db just serve
 ```
 
 ### Development Mode
 
 ```bash
-# Enable debug logging (task dev already includes good defaults)
-RUST_LOG=info task dev
+# Enable info logging
+RUST_LOG=info just serve
 
-# Frequent saves for testing (task dev already uses 5-second interval)
-GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=1 task dev
+# Frequent saves for testing (just serve defaults to 5 seconds)
+GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=1 just serve
 ```
 
 ### Production Deployment
 
 ```bash
 # Build optimized binary
-task build  # or: cargo build --release --workspace
+just build --release
 
 # Run with production settings
 DATABASE_URL=sqlite:/data/galactic_war.db \
@@ -403,8 +400,8 @@ GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=60 \
 ./target/release/galactic-war
 
 # Or use Docker for production
-task build:docker
-task run:docker
+docker build -t galactic-war .
+docker run --rm -p 127.0.0.1:3050:3050 galactic-war
 ```
 
 ### Persistence Management
@@ -424,10 +421,10 @@ The persistence system includes comprehensive test coverage:
 
 ```bash
 # Run all tests across workspace (includes persistence tests)
-task test  # or: cargo nextest run --workspace
+just test
 
 # Run tests for library crate only
-task test:lib  # or: cargo nextest run -p galactic-war
+cargo nextest run --locked -p galactic-war
 
 # Database-specific tests
 cargo nextest run -p galactic-war db::
@@ -450,7 +447,7 @@ cargo nextest run -p galactic-war app::tests
 Enable detailed persistence logging:
 
 ```bash
-RUST_LOG=galactic_war::persistence=debug task dev
+RUST_LOG=galactic_war::persistence=debug just serve
 ```
 
 **Log Events:**

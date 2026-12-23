@@ -199,8 +199,5 @@ DATABASE_URL=sqlite:galactic_war.db
 
 ```bash
 # Use persistent dev database
-task dev
-
-# Dev database location
-.cache/galactic-war/dev.db
+just serve  # Database: .cache/galactic-war/dev.db
 ```
