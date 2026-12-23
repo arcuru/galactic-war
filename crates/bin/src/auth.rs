@@ -1,7 +1,7 @@
 use axum::{
     extract::{Extension, Form},
     http::{header, StatusCode},
-    response::{Html, Redirect, Response},
+    response::{Html, IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar};
 use galactic_war::{app::AppState, User};
@@ -167,12 +167,20 @@ pub async fn register_page() -> Html<String> {
     "#.to_string())
 }
 
+pub struct AuthRejection(Box<Response>);
+
+impl IntoResponse for AuthRejection {
+    fn into_response(self) -> Response {
+        *self.0
+    }
+}
+
 /// Handle login form submission
 pub async fn handle_login(
     jar: CookieJar,
     Extension(app_state): Extension<Arc<AppState>>,
     Form(form): Form<LoginForm>,
-) -> Result<(CookieJar, Redirect), Response> {
+) -> Result<(CookieJar, Redirect), AuthRejection> {
     if let Some(db) = app_state.database() {
         let auth_service = galactic_war::AuthService::new(db.clone());
 
@@ -207,7 +215,7 @@ pub async fn handle_register(
     jar: CookieJar,
     Extension(app_state): Extension<Arc<AppState>>,
     Form(form): Form<RegisterForm>,
-) -> Result<(CookieJar, Redirect), Response> {
+) -> Result<(CookieJar, Redirect), AuthRejection> {
     // Validate passwords match
     if form.password != form.confirm_password {
         return Err(create_error_response("Passwords do not match"));
@@ -274,16 +282,10 @@ pub async fn handle_logout(
 pub async fn user_dashboard(
     jar: CookieJar,
     Extension(app_state): Extension<Arc<AppState>>,
-) -> Result<Html<String>, Response> {
+) -> Result<Html<String>, AuthRejection> {
     let user = get_current_user(jar, Extension(app_state.clone()))
         .await
-        .ok_or_else(|| {
-            Response::builder()
-                .status(StatusCode::FOUND)
-                .header(header::LOCATION, "/login")
-                .body("Redirecting to login".into())
-                .unwrap()
-        })?;
+        .ok_or_else(login_required)?;
 
     if let Some(db) = app_state.database() {
         let user_service = galactic_war::UserService::new(db.clone());
@@ -442,7 +444,7 @@ pub async fn handle_join_galaxy(
     Extension(app_state): Extension<Arc<AppState>>,
     jar: CookieJar,
     Form(form): Form<JoinGalaxyForm>,
-) -> Result<(CookieJar, Redirect), Response> {
+) -> Result<(CookieJar, Redirect), AuthRejection> {
     let user = get_current_user(jar.clone(), Extension(app_state.clone()))
         .await
         .ok_or_else(|| create_error_response("Not logged in"))?;
@@ -506,16 +508,10 @@ pub async fn galaxy_dashboard(
     axum::extract::Path(galaxy_name): axum::extract::Path<String>,
     jar: CookieJar,
     Extension(app_state): Extension<Arc<AppState>>,
-) -> Result<Html<String>, Response> {
+) -> Result<Html<String>, AuthRejection> {
     let user = get_current_user(jar, Extension(app_state.clone()))
         .await
-        .ok_or_else(|| {
-            Response::builder()
-                .status(StatusCode::FOUND)
-                .header(header::LOCATION, "/login")
-                .body("Redirecting to login".into())
-                .unwrap()
-        })?;
+        .ok_or_else(login_required)?;
 
     if let Some(db) = app_state.database() {
         let user_service = galactic_war::UserService::new(db.clone());
@@ -656,8 +652,17 @@ pub async fn galaxy_dashboard(
     Err(create_error_response("Galaxy service not available"))
 }
 
+fn login_required() -> AuthRejection {
+    let response = Response::builder()
+        .status(StatusCode::FOUND)
+        .header(header::LOCATION, "/login")
+        .body("Redirecting to login".into())
+        .unwrap();
+    AuthRejection(Box::new(response))
+}
+
 /// Helper function to create error responses
-fn create_error_response(message: &str) -> Response {
+fn create_error_response(message: &str) -> AuthRejection {
     let body = format!(
         r#"
 <!DOCTYPE html>
@@ -680,9 +685,10 @@ fn create_error_response(message: &str) -> Response {
         message
     );
 
-    Response::builder()
+    let response = Response::builder()
         .status(StatusCode::BAD_REQUEST)
         .header(header::CONTENT_TYPE, "text/html")
         .body(body.into())
-        .unwrap()
+        .unwrap();
+    AuthRejection(Box::new(response))
 }

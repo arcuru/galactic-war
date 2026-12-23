@@ -383,11 +383,8 @@ async fn structure_get(
                     } else {
                         page.add(&format!("<h2>{}</h2>", structure));
                     }
-                    if structure_config.description.is_some() {
-                        page.add(&format!(
-                            "<p>{}</p>",
-                            structure_config.description.as_ref().unwrap()
-                        ));
+                    if let Some(description) = &structure_config.description {
+                        page.add(&format!("<p>{}</p>", description));
                     }
                     let production = structure_config.get_production(dets.level);
                     if production.metal > 0 || production.crew > 0 || production.water > 0 {
