@@ -1,6 +1,7 @@
 # Planned Features
 
-Galactic War is in active development with many exciting features planned for future releases. This page outlines the major features and improvements coming to the game.
+These are proposals, not a release schedule. See the [introduction](../introduction.md#current-status)
+for what is playable today.
 
 ## High Priority Features
 
@@ -23,16 +24,11 @@ The fleet system will introduce military gameplay, allowing players to:
   - Destroy enemy structures
   - Transport resources between systems
 
-### 👤 User Accounts and Authentication
+### Account Management
 
-**Status:** Planning Phase
-
-A proper user account system enabling:
-
-- **Account Management:** Email/password authentication
-- **Multi-Galaxy Support:** Play in multiple worlds simultaneously
-- **Username Reservation:** Consistent identity across public games
-- **Admin Controls:** Galaxy creation and management permissions
+[Registration, authentication and joining multiple galaxies](../user-accounts/overview.md)
+already work. Possible additions include username reservation across servers
+and administrator controls for galaxy creation and management.
 
 ### 🏰 Defense Systems
 
@@ -117,9 +113,8 @@ Automation and AI features:
 
 ### 🎮 Game Modes and Customization
 
-**Status:** Partially Implemented\*\*
-
-Expanded configuration options:
+The server uses [embedded rules](../game-details/galaxy-config.md) for new
+galaxies. Possible extensions include:
 
 - **Custom Galaxies:** User-created galaxy configurations
 - **Game Speed Options:** Ultra-fast blitz to ultra-slow marathon modes
@@ -128,9 +123,7 @@ Expanded configuration options:
 
 ### 📡 API and Integration
 
-**Status:** In Development
-
-External integration capabilities:
+There is no supported programmatic API today. Possible integrations include:
 
 - **REST API:** Full programmatic access to game functions
 - **Webhook System:** Real-time event notifications
@@ -157,15 +150,3 @@ Many planned features draw inspiration from the classic game Inselkampf while mo
 - **Social Elements:** Alliance and diplomacy systems
 - **Customizable Worlds:** Different game speeds and rulesets
 - **Open Development:** Transparent mechanics and community involvement
-
-## Development Timeline
-
-The development follows an iterative approach:
-
-1. **Phase 1** (Current): Core engine and basic building system
-2. **Phase 2** (Next): Fleet system and basic combat
-3. **Phase 3**: User accounts and multiplayer features
-4. **Phase 4**: Alliance system and advanced social features
-5. **Phase 5**: Advanced UI, mobile experience, and quality of life
-
-Each phase builds upon the previous one, ensuring a stable and enjoyable experience at every stage of development.

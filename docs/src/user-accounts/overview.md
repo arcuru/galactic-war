@@ -50,7 +50,7 @@ graph TD
 
 - **Registration**: Username, email, password with validation
 - **Login**: Support for both username and email authentication
-- **Sessions**: 24-hour session expiry with automatic cleanup
+- **Sessions**: 24-hour session expiry
 - **Logout**: Secure session termination
 
 ### Multi-Galaxy Support
@@ -65,7 +65,6 @@ graph TD
 - Password hashing with Argon2id
 - HTTP-only session cookies
 - Session validation on protected routes
-- Automatic expired session cleanup
 
 ## Access Control
 
