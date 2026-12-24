@@ -304,8 +304,7 @@ impl System {
         let _tick_diff = new_tick - self.current_tick;
 
         // Metal production: if production is X per hour, then every (3600/X) ticks we get 1 metal
-        if production.metal > 0 {
-            let production_interval = 3600 / production.metal;
+        if let Some(production_interval) = 3600_usize.checked_div(production.metal) {
             let start_cycle = self.current_tick / production_interval;
             let end_cycle = new_tick / production_interval;
             let cycles_completed = end_cycle - start_cycle;
@@ -313,8 +312,7 @@ impl System {
         }
 
         // Water production
-        if production.water > 0 {
-            let production_interval = 3600 / production.water;
+        if let Some(production_interval) = 3600_usize.checked_div(production.water) {
             let start_cycle = self.current_tick / production_interval;
             let end_cycle = new_tick / production_interval;
             let cycles_completed = end_cycle - start_cycle;
@@ -322,8 +320,7 @@ impl System {
         }
 
         // Crew production
-        if production.crew > 0 {
-            let production_interval = 3600 / production.crew;
+        if let Some(production_interval) = 3600_usize.checked_div(production.crew) {
             let start_cycle = self.current_tick / production_interval;
             let end_cycle = new_tick / production_interval;
             let cycles_completed = end_cycle - start_cycle;
