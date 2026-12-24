@@ -3,9 +3,11 @@ use galactic_war::{
     app::AppState, config::GalaxyConfig, tick, Coords, Details, EventCallback, StructureType,
 };
 
-use std::sync::Arc;
+use std::{env, net::Ipv4Addr, sync::Arc};
 
 mod auth;
+#[cfg(test)]
+mod smoke;
 mod web;
 
 use crate::web::GalacticWeb;
@@ -25,19 +27,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     log::info!("Starting Galactic War server...");
 
-    // Initialize application state with persistence
+    let port = match env::var("GWAR_PORT") {
+        Ok(port) => port.parse::<u16>()?,
+        Err(env::VarError::NotPresent) => 3050,
+        Err(err) => return Err(err.into()),
+    };
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let app_state = Arc::new(AppState::new().await?);
 
-    serve(app_state).await
+    log::info!("Server listening on http://{}", listener.local_addr()?);
+    axum::serve(listener, router(app_state)).await?;
+    Ok(())
 }
 
-/// Serve the Galaxy(s) over HTTP
-async fn serve(app_state: Arc<AppState>) -> Result<(), Box<dyn std::error::Error>> {
-    // Only use GET requests
-    // We will eventually use an API to allow other ways of interacting with
-    // the game, likely with POST requests, but for now we will only
-    // expose the game over the web interface for simplicity
-    let app = Router::new()
+fn router(app_state: Arc<AppState>) -> Router {
+    Router::new()
         .route("/favicon.ico", get(favicon_get))
         .route("/robots.txt", get(robots_get))
         // Auth routes
@@ -61,13 +65,7 @@ async fn serve(app_state: Arc<AppState>) -> Result<(), Box<dyn std::error::Error
         .route("/:galaxy/:x/:y/build/:structure", get(system_build_struct))
         .route("/:galaxy/:x/:y/:structure", get(structure_get))
         .route("/", get(base_get))
-        .layer(Extension(app_state));
-
-    // Hardcode serve on port 3050
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:3050").await.unwrap();
-    log::info!("Server listening on http://0.0.0.0:3050");
-    axum::serve(listener, app).await?;
-    Ok(())
+        .layer(Extension(app_state))
 }
 
 /// Handler for GET requests to /favicon.ico

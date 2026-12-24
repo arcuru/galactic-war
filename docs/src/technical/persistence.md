@@ -388,21 +388,19 @@ RUST_LOG=info just serve
 GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=1 just serve
 ```
 
-### Production Deployment
+### Release Binary
 
 ```bash
-# Build optimized binary
+# Build an optimized binary
 just build --release
 
-# Run with production settings
+# Run locally with an explicit database and save interval
 DATABASE_URL=sqlite:/data/galactic_war.db \
 GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL=60 \
-./target/release/galactic-war
-
-# Or use Docker for production
-docker build -t galactic-war .
-docker run --rm -p 127.0.0.1:3050:3050 galactic-war
+RUST_LOG=info ./target/release/galactic-war
 ```
+
+The binary still binds only to loopback in a release build.
 
 ### Persistence Management
 

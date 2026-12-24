@@ -13,9 +13,12 @@ Enter the pinned toolchain with `nix develop`. Run `just` to list recipes and
 the server. Use `just fmt check` for a read-only formatting check and `just docs`
 to build the mdBook and Rust docs.
 
-Start the development server explicitly with `just serve`. It listens on all
-interfaces on port 3050, so run it only in a trusted environment.
-See the [development guide](docs/src/technical/development.md) for details.
+Start the loopback-only development server with `just serve` and open
+<http://127.0.0.1:3050/>. For a fresh session on a free port, run
+`DATABASE_URL=sqlite::memory: GWAR_PORT=0 just serve` and open the URL it prints.
+Run `just smoke` to exercise registration, joining a galaxy, and queuing an
+Asteroid Mine without a listener or database files. See the
+[development guide](docs/src/technical/development.md#local-server-and-player-smoke) for reset instructions.
 
 ## Repository
 

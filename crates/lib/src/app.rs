@@ -29,7 +29,6 @@ impl AppState {
     pub async fn new_with_config(
         config_path: Option<&str>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let galaxies = Arc::new(Mutex::new(HashMap::new()));
         let app_config = AppConfig::load_from_file_and_env(config_path)?;
 
         if app_config.persistence.enabled {
@@ -50,29 +49,34 @@ impl AppState {
             log::info!("Persistence config: auto_save_interval={}s, write_coalescing={}, coalescing_delay={}ms", 
                 config.auto_save_interval, config.write_coalescing, config.coalescing_delay_ms);
 
-            // Create persistence manager with weak reference to galaxies
-            let galaxies_weak = Arc::downgrade(&galaxies);
-            let persistence_manager =
-                PersistenceManager::new(database, config, galaxies_weak).await?;
-
-            let app_state = Self {
-                persistence_manager: Some(persistence_manager),
-                galaxies,
-            };
-
-            // Load all existing galaxies at startup
-            if let Err(e) = app_state.load_all_galaxies().await {
-                log::error!("Failed to load galaxies at startup: {}", e);
-            }
-
-            Ok(app_state)
+            Self::with_database(database, config).await
         } else {
             log::info!("Persistence disabled via configuration");
             Ok(Self {
                 persistence_manager: None,
-                galaxies,
+                galaxies: Arc::new(Mutex::new(HashMap::new())),
             })
         }
+    }
+
+    /// Initialize with an explicit database, without reading environment variables.
+    pub async fn with_database(
+        database: Database,
+        config: PersistenceConfig,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let galaxies = Arc::new(Mutex::new(HashMap::new()));
+        let persistence_manager =
+            PersistenceManager::new(database, config, Arc::downgrade(&galaxies)).await?;
+        let app_state = Self {
+            persistence_manager: Some(persistence_manager),
+            galaxies,
+        };
+
+        if let Err(e) = app_state.load_all_galaxies().await {
+            log::error!("Failed to load galaxies at startup: {}", e);
+        }
+
+        Ok(app_state)
     }
 
     /// Create a test instance without persistence (for testing)

@@ -45,8 +45,13 @@ docs:
 coverage:
     cargo tarpaulin --locked --workspace --out html --output-dir target/coverage
 
-# Start the dev server on all interfaces (port 3050) with a persistent SQLite DB.
+# Exercise the player HTML journey in-process with fresh in-memory SQLite.
+smoke:
+    cargo test --locked -p galactic-war-bin smoke::player_journey -- --exact
+
+# Start the loopback-only dev server (GWAR_PORT=0 selects a free port).
 serve:
     DATABASE_URL="${DATABASE_URL:-sqlite:.cache/galactic-war/dev.db}" \
       GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL="${GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL:-5}" \
+      RUST_LOG="${RUST_LOG:-info}" \
       cargo run --locked --bin galactic-war
