@@ -1,9 +1,9 @@
 /// User service that handles galaxy account management and system assignment
 use crate::{
+    Coords,
     auth::{AuthError, AuthService},
     db::{Database, PersistenceError},
     models::UserGalaxyAccount,
-    Coords,
 };
 
 #[derive(Debug, thiserror::Error)]

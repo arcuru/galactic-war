@@ -1,11 +1,11 @@
 [workspace]
 members = ["crates/lib", "crates/bin"]
-resolver = "2"
+resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
 authors = ["Patrick Jackson <patrick@jackson.dev>"]
-edition = "2021"
+edition = "2024"
 license = "MIT"
 repository = "https://github.com/arcuru/galactic-war"
 homepage = "https://galactic-war.com"

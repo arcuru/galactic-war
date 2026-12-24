@@ -1,10 +1,10 @@
 use axum::{
     extract::{Extension, Form},
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar};
-use galactic_war::{app::AppState, User};
+use galactic_war::{User, app::AppState};
 use serde::Deserialize;
 use std::sync::Arc;
 

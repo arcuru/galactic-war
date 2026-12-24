@@ -1,6 +1,6 @@
 use axum::response::Html;
 use galactic_war::{
-    app::AppState, config::GalaxyConfig, tick, Coords, Details, EventCallback, StructureType,
+    Coords, Details, EventCallback, StructureType, app::AppState, config::GalaxyConfig, tick,
 };
 
 use std::{env, net::Ipv4Addr, sync::Arc};
@@ -13,9 +13,9 @@ mod web;
 use crate::web::GalacticWeb;
 
 use axum::{
+    Extension, Router,
     extract::Path,
     routing::{get, post},
-    Extension, Router,
 };
 use std::cmp::max;
 use std::str::FromStr;

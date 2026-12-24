@@ -172,7 +172,7 @@
             git-cliff
             gum # Pretty printing in scripts
             just
-            nodePackages.prettier
+            prettier
             statix
 
             mdbook
