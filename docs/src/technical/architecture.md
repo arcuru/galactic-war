@@ -273,13 +273,8 @@ Split components for better scaling:
 
 ### Container Deployment
 
-Dockerized deployment for easy scaling:
-
-```bash
-# Build and run with Docker
-docker build -t galactic-war .
-docker run --rm -p 127.0.0.1:3050:3050 galactic-war
-```
+The diagram below is a deployment proposal. The current binary binds only to
+loopback, so ordinary Docker port publishing cannot expose its listener.
 
 ```mermaid
 graph TB

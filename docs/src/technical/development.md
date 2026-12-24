@@ -37,9 +37,38 @@ just docs
 dependency audit and pre-commit checks in a disposable build tree) are still
 available via `nix flake check` or as individual outputs listed by `nix flake show`.
 
-`just dev` does not start the game. To run the web server explicitly, use
-`just serve` and open <http://localhost:3050/>. The server binds to all
-interfaces on port 3050; only use it in a trusted environment.
+### Local Server and Player Smoke
+
+`just dev` does not start the game. `just serve` listens only on IPv4 loopback
+at <http://127.0.0.1:3050/> by default and keeps development state in
+`.cache/galactic-war/dev.db` unless you set `DATABASE_URL`. Set `GWAR_PORT` to
+change the port, or use `0` to have the OS select a free one.
+
+```bash
+# Automated smoke: no listener, fresh in-memory SQLite, nothing to reset
+just smoke
+
+# Manual browser session: free port and no files; open the logged URL
+DATABASE_URL=sqlite::memory: GWAR_PORT=0 just serve
+```
+
+The smoke checks the HTML journey from registration through the authenticated
+join and colony pages, then checks the player's system shows a queued Asteroid
+Mine in galaxy stats. In a manual session, create a galaxy from the home page,
+register a synthetic account, then join that galaxy from the dashboard. Choose
+**Manage System**, **Build/Upgrade Structures**, and the mine's **Upgrade to
+level 1** link. The galaxy stats show the construction icon for that system.
+
+Stop the manual server with Ctrl-C; its in-memory state disappears when the
+process exits. To reset the default **persistent development** database, stop
+all processes using it first and remove only its database and SQLite sidecars
+from the repository root:
+
+```bash
+rm -f -- .cache/galactic-war/dev.db .cache/galactic-war/dev.db-wal .cache/galactic-war/dev.db-shm
+```
+
+Do not reset a database with data you want to keep.
 
 ### Development Dependencies
 
@@ -340,30 +369,9 @@ systems:
 - Docker containers for easy deployment
 - Configuration via environment variables
 
-### Docker Compose Example
-
-Use Docker Compose to run the game with persistent database storage:
-
-```yaml
-version: "3.8"
-services:
-  galactic-war:
-    image: galactic-war:latest
-    ports:
-      - "127.0.0.1:3050:3050"
-    volumes:
-      - ./data:/app/data
-    environment:
-      - DATABASE_URL=sqlite:/app/data/galactic_war.db
-      - RUST_LOG=info
-    restart: unless-stopped
-```
-
-This configuration:
-
-- Maps port 3050 on loopback for web access
-- Persists database in `./data/` directory
-- Automatically restarts on failure
+The current binary listens only on loopback, including inside a container.
+Ordinary Docker port publishing cannot reach the container's loopback listener.
+Use `just serve` on the host for local browser development.
 
 ## Future Development Areas
 
