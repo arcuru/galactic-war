@@ -18,8 +18,9 @@ serde_yaml = "0.9"
 log = "0.4"
 
 # Database persistence dependencies (now always included)
-sqlx = { version = "0.8", features = [
-    "runtime-tokio-rustls",
+sqlx = { version = "0.9.1", features = [
+    "runtime-tokio",
+    "tls-rustls",
     "sqlite",
     "chrono",
     "migrate",
