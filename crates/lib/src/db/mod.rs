@@ -40,12 +40,13 @@ impl Database {
     pub async fn new() -> Result<Self, PersistenceError> {
         let database_url =
             env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite:galactic_war.db".to_string());
+        Self::connect(&database_url).await
+    }
 
+    pub(crate) async fn connect(database_url: &str) -> Result<Self, PersistenceError> {
         // Create the database directory if it doesn't exist
         if database_url.starts_with("sqlite:") && !database_url.contains(":memory:") {
-            let db_path = database_url
-                .strip_prefix("sqlite:")
-                .unwrap_or(&database_url);
+            let db_path = database_url.strip_prefix("sqlite:").unwrap_or(database_url);
             let path = std::path::Path::new(db_path);
 
             // Create parent directory if it exists
@@ -67,13 +68,13 @@ impl Database {
             use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
             use std::str::FromStr;
 
-            let options = SqliteConnectOptions::from_str(&database_url)?
+            let options = SqliteConnectOptions::from_str(database_url)?
                 .create_if_missing(true)
                 .journal_mode(SqliteJournalMode::Wal);
 
             SqlitePool::connect_with(options).await?
         } else {
-            SqlitePool::connect(&database_url).await?
+            SqlitePool::connect(database_url).await?
         };
 
         // Run migrations
@@ -87,15 +88,7 @@ impl Database {
 
     /// Create a new in-memory database for testing
     pub async fn new_test() -> Result<Self, PersistenceError> {
-        let pool = SqlitePool::connect("sqlite::memory:").await?;
-
-        // Run migrations
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .map_err(|e| PersistenceError::Migration(e.to_string()))?;
-
-        Ok(Self { pool })
+        Self::connect("sqlite::memory:").await
     }
 
     /// Get a reference to the connection pool

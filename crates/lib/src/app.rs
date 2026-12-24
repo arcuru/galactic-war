@@ -532,6 +532,85 @@ mod tests {
         assert!(stats.is_ok());
     }
 
+    // SQLx supplies a disposable file; Database runs the usual startup migrations.
+    #[sqlx::test(migrations = false)]
+    async fn saved_galaxy_survives_reopen(
+        _pool_options: sqlx::sqlite::SqlitePoolOptions,
+        options: sqlx::sqlite::SqliteConnectOptions,
+    ) {
+        use crate::{StructureType, UserService, config::StructureConfig};
+
+        let url = format!("sqlite:{}", options.get_filename().display());
+        let galaxy_name = "reopen";
+        let tick = crate::tick();
+        let mut rules = GalaxyConfig::default();
+        rules.systems.structures.insert(
+            "colony".into(),
+            StructureConfig {
+                starting_level: 1,
+                ..Default::default()
+            },
+        );
+        let persistence = PersistenceConfig {
+            // Exercise the explicit shutdown save without a background writer.
+            enabled: false,
+            ..Default::default()
+        };
+
+        let (user_id, account_id, coords) = {
+            let db = Database::connect(&url).await.unwrap();
+            let app = AppState::with_database(db.clone(), persistence.clone())
+                .await
+                .unwrap();
+            app.create_galaxy(galaxy_name, &rules, tick).await.unwrap();
+            let users = UserService::new(db.clone());
+            let user = users
+                .auth()
+                .register_user("ReopenPlayer", "reopen@example.invalid", "reopen-only")
+                .await
+                .unwrap();
+            let (account, coords) = users
+                .join_galaxy(user.id, galaxy_name, "ReopenPilot", &app)
+                .await
+                .unwrap();
+
+            app.shutdown_gracefully().await.unwrap();
+            drop(users);
+            drop(app);
+            db.close().await;
+            (user.id, account.id, coords)
+        };
+
+        let db = Database::connect(&url).await.unwrap();
+        let app = AppState::with_database(db.clone(), persistence)
+            .await
+            .unwrap();
+        {
+            let galaxies = app.galaxies().lock().await;
+            let galaxy = galaxies.get(galaxy_name).expect("galaxy loaded at startup");
+            assert_eq!(galaxy.get_tick(), tick);
+            let system = galaxy.systems().get(&coords).expect("home system loaded");
+            // Joining writes an owned system row; only the galaxy save writes the colony.
+            assert_eq!(system.get_structures(), vec![(StructureType::Colony, 1)]);
+        }
+        let users = UserService::new(db.clone());
+        let account = users
+            .get_user_galaxy_account(user_id, galaxy_name)
+            .await
+            .unwrap()
+            .expect("galaxy account restored");
+        assert_eq!(account.id, account_id);
+        assert_eq!(account.account_name, "ReopenPilot");
+        assert_eq!(
+            users.get_user_systems_coords(account.id).await.unwrap(),
+            [coords]
+        );
+
+        drop(users);
+        app.shutdown().await.unwrap();
+        db.close().await;
+    }
+
     #[tokio::test]
     async fn test_persistence_save_all() {
         let app_state = AppState::new_test().await.unwrap();
