@@ -11,7 +11,8 @@ Inspired by [Inselkampf](https://ik-seite.de/en/index.php)
 Enter the pinned toolchain with `nix develop`. Run `just` to list recipes and
 `just dev` to build, run the workspace tests, and check Clippy without starting
 the server. Use `just fmt check` for a read-only formatting check and `just docs`
-to build the mdBook and Rust docs.
+to build the mdBook and Rust docs. Run `just nix full` for the complete
+[local Nix gate](docs/src/technical/development.md#full-nix-check) without writing build outputs to the checkout.
 
 Start the loopback-only development server with `just serve` and open
 <http://127.0.0.1:3050/>. For a fresh session on a free port, run
