@@ -362,10 +362,11 @@ mod tests {
         let tick = 1000;
 
         // Test galaxy doesn't exist initially
-        assert!(!db
-            .galaxy_exists(galaxy_name)
-            .await
-            .expect("Failed to check galaxy existence"));
+        assert!(
+            !db.galaxy_exists(galaxy_name)
+                .await
+                .expect("Failed to check galaxy existence")
+        );
 
         // Test galaxy creation
         db.create_galaxy(galaxy_name, config_file, tick)
@@ -373,10 +374,11 @@ mod tests {
             .expect("Failed to create galaxy");
 
         // Test galaxy exists after creation
-        assert!(db
-            .galaxy_exists(galaxy_name)
-            .await
-            .expect("Failed to check galaxy existence"));
+        assert!(
+            db.galaxy_exists(galaxy_name)
+                .await
+                .expect("Failed to check galaxy existence")
+        );
 
         // Test getting galaxy
         let galaxy = db
@@ -409,10 +411,11 @@ mod tests {
             .expect("Failed to delete galaxy");
 
         // Test galaxy doesn't exist after deletion
-        assert!(!db
-            .galaxy_exists(galaxy_name)
-            .await
-            .expect("Failed to check galaxy existence"));
+        assert!(
+            !db.galaxy_exists(galaxy_name)
+                .await
+                .expect("Failed to check galaxy existence")
+        );
 
         db.close().await;
     }
@@ -472,10 +475,11 @@ mod tests {
         assert_eq!(galaxy.get_tick(), 0);
 
         // Verify galaxy exists in database
-        assert!(db
-            .galaxy_exists(galaxy_name)
-            .await
-            .expect("Failed to check galaxy existence"));
+        assert!(
+            db.galaxy_exists(galaxy_name)
+                .await
+                .expect("Failed to check galaxy existence")
+        );
 
         db.close().await;
     }

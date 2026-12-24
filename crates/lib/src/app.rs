@@ -1,4 +1,4 @@
-use crate::{config::GalaxyConfig, Coords, Details, Event, Galaxy, SystemInfo};
+use crate::{Coords, Details, Event, Galaxy, SystemInfo, config::GalaxyConfig};
 
 use crate::{
     app_config::AppConfig,
@@ -46,8 +46,12 @@ impl AppState {
                 coalescing_delay_ms: app_config.persistence.coalescing_delay_ms,
             };
 
-            log::info!("Persistence config: auto_save_interval={}s, write_coalescing={}, coalescing_delay={}ms", 
-                config.auto_save_interval, config.write_coalescing, config.coalescing_delay_ms);
+            log::info!(
+                "Persistence config: auto_save_interval={}s, write_coalescing={}, coalescing_delay={}ms",
+                config.auto_save_interval,
+                config.write_coalescing,
+                config.coalescing_delay_ms
+            );
 
             Self::with_database(database, config).await
         } else {
@@ -122,13 +126,13 @@ impl AppState {
                             return Err(format!(
                                 "Galaxy {} exists in database but failed to load",
                                 galaxy_name
-                            ))
+                            ));
                         }
                         Err(e) => {
                             return Err(format!(
                                 "Database error while loading galaxy {}: {}",
                                 galaxy_name, e
-                            ))
+                            ));
                         }
                     }
                 }
@@ -169,10 +173,10 @@ impl AppState {
                 galaxies.get(galaxy_name).cloned()
             };
 
-            if let Some(mut galaxy) = galaxy_clone {
-                if let Err(e) = pm.save_galaxy(galaxy_name, &mut galaxy).await {
-                    log::error!("Failed to persist new galaxy {}: {}", galaxy_name, e);
-                }
+            if let Some(mut galaxy) = galaxy_clone
+                && let Err(e) = pm.save_galaxy(galaxy_name, &mut galaxy).await
+            {
+                log::error!("Failed to persist new galaxy {}: {}", galaxy_name, e);
             }
         }
 

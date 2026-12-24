@@ -4,14 +4,21 @@
 ///
 use axum::response::Html;
 
-use galactic_war::{app::AppState, Coords, Resources, SystemProduction};
+use galactic_war::{Coords, Resources, SystemProduction, app::AppState};
 
 use std::sync::Arc;
 
 /// Return a standardized HTML table for displaying resources
 pub fn resource_table(resources: &Resources, production: &SystemProduction) -> String {
-    format!("<table width=600 border=1 cellspacing=0 cellpadding=3><tr><td>💰 {}</td><td>🧑 {}</td><td>💧 {}</td><td>🏃 {}/{}/{}</td></tr></table>",
-resources.metal, resources.crew, resources.water, production.metal, production.crew, production.water)
+    format!(
+        "<table width=600 border=1 cellspacing=0 cellpadding=3><tr><td>💰 {}</td><td>🧑 {}</td><td>💧 {}</td><td>🏃 {}/{}/{}</td></tr></table>",
+        resources.metal,
+        resources.crew,
+        resources.water,
+        production.metal,
+        production.crew,
+        production.water
+    )
 }
 
 #[derive(Debug)]

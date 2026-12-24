@@ -74,7 +74,7 @@ impl AppConfig {
         };
 
         // Override with environment variables using GWAR prefix
-        config.apply_env_overrides();
+        config.apply_env_overrides(|key| env::var(key).ok());
 
         Ok(config)
     }
@@ -82,40 +82,38 @@ impl AppConfig {
     /// Load configuration only from environment variables
     pub fn load_from_env() -> Self {
         let mut config = AppConfig::default();
-        config.apply_env_overrides();
+        config.apply_env_overrides(|key| env::var(key).ok());
         config
     }
 
     /// Apply environment variable overrides with GWAR prefix
-    fn apply_env_overrides(&mut self) {
-        if let Ok(val) = env::var("GWAR_PERSISTENCE_ENABLED") {
-            if let Ok(enabled) = val.parse::<bool>() {
-                self.persistence.enabled = enabled;
-            }
+    fn apply_env_overrides(&mut self, lookup: impl Fn(&str) -> Option<String>) {
+        if let Some(enabled) = lookup("GWAR_PERSISTENCE_ENABLED").and_then(|val| val.parse().ok()) {
+            self.persistence.enabled = enabled;
         }
 
-        if let Ok(val) = env::var("GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL") {
-            if let Ok(interval) = val.parse::<u64>() {
-                self.persistence.auto_save_interval = interval;
-            }
+        if let Some(interval) =
+            lookup("GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL").and_then(|val| val.parse().ok())
+        {
+            self.persistence.auto_save_interval = interval;
         }
 
-        if let Ok(val) = env::var("GWAR_PERSISTENCE_SHUTDOWN_TIMEOUT") {
-            if let Ok(timeout) = val.parse::<u64>() {
-                self.persistence.shutdown_timeout = timeout;
-            }
+        if let Some(timeout) =
+            lookup("GWAR_PERSISTENCE_SHUTDOWN_TIMEOUT").and_then(|val| val.parse().ok())
+        {
+            self.persistence.shutdown_timeout = timeout;
         }
 
-        if let Ok(val) = env::var("GWAR_PERSISTENCE_WRITE_COALESCING") {
-            if let Ok(coalescing) = val.parse::<bool>() {
-                self.persistence.write_coalescing = coalescing;
-            }
+        if let Some(coalescing) =
+            lookup("GWAR_PERSISTENCE_WRITE_COALESCING").and_then(|val| val.parse().ok())
+        {
+            self.persistence.write_coalescing = coalescing;
         }
 
-        if let Ok(val) = env::var("GWAR_PERSISTENCE_COALESCING_DELAY_MS") {
-            if let Ok(delay) = val.parse::<u64>() {
-                self.persistence.coalescing_delay_ms = delay;
-            }
+        if let Some(delay) =
+            lookup("GWAR_PERSISTENCE_COALESCING_DELAY_MS").and_then(|val| val.parse().ok())
+        {
+            self.persistence.coalescing_delay_ms = delay;
         }
     }
 }
@@ -123,7 +121,6 @@ impl AppConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::env;
 
     #[test]
     fn test_default_config() {
@@ -137,27 +134,24 @@ mod tests {
 
     #[test]
     fn test_env_overrides() {
-        // Set test environment variables
-        env::set_var("GWAR_PERSISTENCE_ENABLED", "false");
-        env::set_var("GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL", "60");
-        env::set_var("GWAR_PERSISTENCE_SHUTDOWN_TIMEOUT", "20");
-        env::set_var("GWAR_PERSISTENCE_WRITE_COALESCING", "false");
-        env::set_var("GWAR_PERSISTENCE_COALESCING_DELAY_MS", "2000");
-
-        let config = AppConfig::load_from_env();
+        let mut config = AppConfig::default();
+        config.apply_env_overrides(|key| {
+            let value = match key {
+                "GWAR_PERSISTENCE_ENABLED" => "false",
+                "GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL" => "60",
+                "GWAR_PERSISTENCE_SHUTDOWN_TIMEOUT" => "20",
+                "GWAR_PERSISTENCE_WRITE_COALESCING" => "false",
+                "GWAR_PERSISTENCE_COALESCING_DELAY_MS" => "2000",
+                _ => return None,
+            };
+            Some(value.to_owned())
+        });
 
         assert!(!config.persistence.enabled);
         assert_eq!(config.persistence.auto_save_interval, 60);
         assert_eq!(config.persistence.shutdown_timeout, 20);
         assert!(!config.persistence.write_coalescing);
         assert_eq!(config.persistence.coalescing_delay_ms, 2000);
-
-        // Clean up
-        env::remove_var("GWAR_PERSISTENCE_ENABLED");
-        env::remove_var("GWAR_PERSISTENCE_AUTO_SAVE_INTERVAL");
-        env::remove_var("GWAR_PERSISTENCE_SHUTDOWN_TIMEOUT");
-        env::remove_var("GWAR_PERSISTENCE_WRITE_COALESCING");
-        env::remove_var("GWAR_PERSISTENCE_COALESCING_DELAY_MS");
     }
 
     #[test]
