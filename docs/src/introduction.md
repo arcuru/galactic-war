@@ -4,12 +4,8 @@ Welcome to **Galactic War**, a casual game of galactic conquest inspired by the 
 
 ## About the Game
 
-Galactic War is a real-time strategy game where you build and manage solar systems in a vast galaxy. Starting with a single colony, you'll expand your empire by:
-
-- **Building structures** to produce resources and expand capabilities
-- **Managing resources** (Metal, Water, Crew) to fuel your expansion
-- **Colonizing new systems** to grow your galactic empire
-- **Strategic planning** as all actions take real time to complete
+Galactic War is a real-time strategy game where you manage a colony, produce
+Metal, Water and Crew, and upgrade your structures over time.
 
 ## Current Status
 
@@ -21,21 +17,18 @@ Galactic War is a real-time strategy game where you build and manage solar syste
 - Database persistence with auto-save functionality
 - Resource production and management
 - Structure building system
-- Configuration-based game worlds
+- New galaxies created from embedded rules
 - Basic web interface
+- Registration, sign-in, and one colony per player in each joined galaxy
 
-**What's Coming:**
-
-- Combat and fleet systems
-- Player accounts and authentication
-- Alliance mechanics
-- Advanced UI and gameplay features
+Fleet combat, colonizing additional systems, and alliances are
+[proposals](future-plans/planned-features.md), not playable features.
 
 ## Getting Started
 
 The test version is available at [test.galactic-war.com](https://test.galactic-war.com).
 
-This documentation covers both the current implementation and planned features for the future of the game.
+To run from a checkout, see [Development](technical/development.md).
 
 ## Philosophy
 
@@ -45,5 +38,3 @@ Galactic War aims to provide a strategic, long-form gaming experience that respe
 - **Long-term strategy** spanning days and weeks
 - **Configurable gameplay** allowing different game modes and speeds
 - **Open source development** with transparent mechanics and systems
-
-Whether you want a quick blitz game or a months-long campaign, Galactic War adapts to your preferred pace and style.

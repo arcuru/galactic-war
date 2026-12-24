@@ -8,30 +8,21 @@ Galactic War operates on a sophisticated event-driven system that manages all ga
 
 The fundamental unit of time in Galactic War is the **tick**:
 
-- 1 tick = 1 second of real time (configurable per galaxy)
+- 1 tick = 1 second of real time
 - All game calculations happen in discrete tick intervals
 - Events are scheduled and processed at specific tick times
 - Production rates are calculated per hour (3600 ticks)
 
 ### Real-Time Gameplay
 
-Unlike turn-based games, Galactic War runs continuously:
-
-- Resource production happens every tick
-- Construction projects complete automatically
-- Events process without player intervention
-- Multiple activities can occur simultaneously
+Elapsed time matters even when nobody is viewing a system. When game logic
+updates a system to the current tick, it applies due construction events and
+calculates resource production. The server does not run a simulation loop for
+every system each second.
 
 ## Event System
 
 ### Event Types
-
-**Production Events**
-
-- Metal, Water, and Crew generation
-- Triggered automatically every hour (3600 ticks)
-- Creates the next production event when completed
-- Provides continuous resource income
 
 **Construction Events**
 
@@ -49,50 +40,23 @@ Unlike turn-based games, Galactic War runs continuously:
 
 ### Event Processing
 
-**Automatic Processing**
-Events are processed automatically when their completion time arrives:
-
-1. Event completion time is checked each tick
-2. Completed events trigger their effects
-3. New events may be created as consequences
-4. Game state is updated immediately
-
-**Event Ordering**
-
-- Events are processed in the order they complete
-- Multiple events completing on the same tick are processed sequentially
-- Event consequences may create additional events
-- No player intervention required
+When a system advances to a later tick, it processes events due by that tick
+in order of completion time and leaves later events queued.
 
 ### Event Information
 
 Players can view scheduled events for their systems:
 
-- **Event Type** - What will happen (production, construction, etc.)
+- **Event Type** - What will happen (currently construction)
 - **Completion Time** - When the event will complete
 - **Associated Structure** - Which structure is involved (if any)
 - **Expected Outcome** - What will happen when the event completes
 
 ## Resource Production Mechanics
 
-### Production Cycles
-
-Resource production operates on continuous cycles:
-
-1. **Initial Production Event** created when system is established
-2. **Event Completes** after 3600 ticks (1 hour)
-3. **Resources Added** to system storage
-4. **Next Event Scheduled** for the following hour
-5. **Cycle Repeats** indefinitely
-
-### Production Calculation
-
-When a production event completes:
-
-- All production structures are evaluated
-- Individual structure production is calculated based on level
-- Total production is summed across all structures
-- Resources are added to system storage (up to capacity limits)
+Production is calculated from elapsed ticks, not from scheduled events.
+The game sums each resource's hourly rate across structures and adds the
+units produced since the last update, up to the storage limit.
 
 ### Storage Limits
 
@@ -101,7 +65,6 @@ Resource production respects storage capacity:
 - Production that exceeds storage capacity is lost
 - Players must manage storage expansion
 - Storage Depots increase capacity
-- Warning systems alert to approaching limits
 
 ## Construction Mechanics
 
@@ -113,7 +76,7 @@ Building and upgrading follows a specific timeline:
 2. **Resource Consumption** - Resources deducted immediately
 3. **Construction Event Scheduled** - Event created with completion time
 4. **Waiting Period** - Construction time elapses
-5. **Completion** - Structure becomes active automatically
+5. **Completion** - The next system update at or after the due tick applies the upgrade
 
 ### Construction Time Calculation
 
@@ -121,16 +84,13 @@ Construction duration depends on:
 
 - **Structure Type** - Different base construction times
 - **Level** - Higher levels take longer (exponential scaling)
-- **Galaxy Configuration** - Server-wide time multipliers
+- **Galaxy Configuration** - Base time and the cost multiplier for that structure
 
 Formula: `Time = Base_Time × Multiplier^(Level-1)`
 
-### Multiple Construction Projects
+### Construction Limit
 
-- Each system can have multiple construction projects simultaneously
-- Projects complete independently
-- No construction queues (yet) - each project must be started manually
-- Resource planning becomes crucial for multiple projects
+Each system can have one construction project underway at a time.
 
 ## Strategic Implications
 
@@ -151,7 +111,6 @@ Formula: `Time = Base_Time × Multiplier^(Level-1)`
 **Event Coordination**
 
 - Multiple events completing simultaneously can overwhelm storage
-- Stagger construction projects to maintain resource flow
 - Plan ahead for periods of high resource consumption
 
 ### Future Event System Expansions

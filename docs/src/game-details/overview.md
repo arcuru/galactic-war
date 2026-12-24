@@ -29,10 +29,10 @@ Currently, all systems are habitable colonies, but future versions will include:
 
 The game operates in **ticks**, where:
 
-- 1 tick = 1 second of real time (configurable)
+- 1 tick = 1 second of real time
 - All production rates are given "per hour" (3600 ticks)
 - Buildings take time to construct (measured in ticks)
-- Events are scheduled and processed automatically
+- The game processes due events when it updates a system to the current tick
 
 ## Victory and Scoring
 
@@ -45,18 +45,5 @@ For example:
 
 ## Game Modes
 
-Different galaxy configurations provide varied gameplay experiences:
-
-### Classic Mode
-
-- Slow-paced, long-term gameplay spanning months
-- Large galaxy with many systems
-- Emphasis on careful planning and resource management
-
-### Blitz Mode
-
-- Fast-paced games lasting days or weeks
-- Smaller galaxy with accelerated timers
-- Quick decision-making and rapid expansion
-
-All game parameters are configurable, allowing for custom experiences tailored to different play styles and time commitments.
+The browser currently creates galaxies using the
+[embedded Blitz configuration](galaxy-config.md), with no mode selector.

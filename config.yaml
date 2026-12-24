@@ -1,6 +1,5 @@
-# Galactic War Application Configuration
-# This file configures the binary/application behavior (not galaxy game configs)
-# Environment variables with GWAR_ prefix will override these settings
+# Example for the library's AppConfig YAML loader.
+# The server binary does not read this file; it uses defaults and environment variables.
 
 persistence:
   # Enable/disable database persistence
