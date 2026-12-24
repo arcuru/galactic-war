@@ -124,15 +124,10 @@ systems:
       cost_multiplier: 1.1 # Cheaper upgrades
 ```
 
-**Development Usage:**
-
-```bash
-# Use development mode with custom galaxy config
-task dev
-
-# Or specify custom config location
-DATABASE_URL=sqlite:.cache/galactic-war/dev.db task run
-```
+For local testing, edit the embedded galaxy config in
+`crates/bin/galaxies/blitz.yaml` and rebuild with `just serve`. Create a new
+galaxy in the web UI to use the changed config. `DATABASE_URL` selects the
+database, not the galaxy config.
 
 ### Resource-Scarce Survival
 

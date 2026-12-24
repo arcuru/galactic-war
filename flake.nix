@@ -154,33 +154,33 @@
       devShells.default = pkgs.mkShell {
         name = "galactic-war";
         shellHook = ''
-          ${self.checks.${system}.pre-commit-check.shellHook}
           echo ---------------------
-          task --list
+          just --list
           echo ---------------------
         '';
 
-        # Include the packages from the defined checks and packages
-        inputsFrom =
-          (builtins.attrValues self.checks.${system})
-          ++ (builtins.attrValues self.packages.${system});
+        inherit (commonArgs) buildInputs;
 
-        nativeBuildInputs = with pkgs; [
-          act # For running Github Actions locally
-          alejandra
-          deadnix
-          git-cliff
-          go-task
-          gum # Pretty printing in scripts
-          nodePackages.prettier
-          statix
+        nativeBuildInputs =
+          commonArgs.nativeBuildInputs
+          ++ [toolChain]
+          ++ (with pkgs; [
+            act # For running Github Actions locally
+            alejandra
+            cargo-nextest
+            deadnix
+            git-cliff
+            gum # Pretty printing in scripts
+            just
+            nodePackages.prettier
+            statix
 
-          mdbook
-          mdbook-mermaid
+            mdbook
+            mdbook-mermaid
 
-          # Code coverage
-          cargo-tarpaulin
-        ];
+            # Code coverage
+            cargo-tarpaulin
+          ]);
 
         # Many tools read this to find the sources for rust stdlib
         RUST_SRC_PATH = "${rustSrc}/lib/rustlib/src/rust/library";
