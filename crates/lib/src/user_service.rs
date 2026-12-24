@@ -181,41 +181,51 @@ impl UserService {
     }
 }
 
-#[allow(dead_code)] // TODO: Update tests to use AppState instead of Galaxy directly
 #[cfg(test)]
 mod tests {
+    use super::{UserService, UserServiceError};
+    use crate::{
+        app::AppState,
+        config::{GalaxyConfig, GalaxySize},
+        db::Database,
+        persistence::PersistenceConfig,
+    };
 
-    use crate::Database;
-
-    async fn setup_test_galaxy(db: &Database, galaxy_name: &str) {
-        db.create_galaxy(galaxy_name, "test_config", 0)
-            .await
-            .expect("Failed to create test galaxy");
+    async fn setup(galaxy_names: &[&str]) -> (AppState, UserService) {
+        let db = Database::new_test().await.unwrap();
+        let app_state = AppState::with_database(
+            db.clone(),
+            PersistenceConfig {
+                // Keep the shared SQLite database without a background save task.
+                enabled: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let config = GalaxyConfig {
+            size: GalaxySize { x: 10, y: 10 },
+            ..Default::default()
+        };
+        for name in galaxy_names {
+            app_state.create_galaxy(name, &config, 0).await.unwrap();
+        }
+        (app_state, UserService::new(db))
     }
 
-    /* TODO: Update tests to use AppState instead of Galaxy directly
     #[tokio::test]
     async fn test_join_galaxy() {
-        let db = Database::new_test().await.expect("Failed to create test database");
-        let user_service = UserService::new(db.clone());
-
         let galaxy_name = "test_galaxy";
-        setup_test_galaxy(&db, galaxy_name).await;
-
-        // Create a test galaxy
-        let galaxy_config = GalaxyConfig::default();
-        let mut galaxy = Galaxy::new(galaxy_config, 0);
-
-        // Create a user
-        let user = user_service.auth()
-            .register_user("testuser", "test@example.com", "password")
+        let (app_state, user_service) = setup(&[galaxy_name]).await;
+        let user = user_service
+            .auth()
+            .register_user("testuser", "test@example.invalid", "test-only")
             .await
             .expect("Failed to register user");
 
-        // Join galaxy
         let account_name = "TestAccount";
         let (account, coords) = user_service
-            .join_galaxy(user.id, galaxy_name, account_name, &mut galaxy)
+            .join_galaxy(user.id, galaxy_name, account_name, &app_state)
             .await
             .expect("Failed to join galaxy");
 
@@ -223,77 +233,82 @@ mod tests {
         assert_eq!(account.galaxy_name, galaxy_name);
         assert_eq!(account.account_name, account_name);
 
-        // Check that system was created
-        assert!(galaxy.systems().contains_key(&coords));
+        assert!(
+            app_state.galaxies().lock().await[galaxy_name]
+                .systems()
+                .contains_key(&coords)
+        );
+        assert_eq!(
+            user_service
+                .get_user_systems_coords(account.id)
+                .await
+                .unwrap(),
+            vec![coords]
+        );
 
-        // Check that user can't join same galaxy twice
         let duplicate_result = user_service
-            .join_galaxy(user.id, galaxy_name, "AnotherName", &mut galaxy)
+            .join_galaxy(user.id, galaxy_name, "AnotherName", &app_state)
             .await;
-        assert!(matches!(duplicate_result, Err(UserServiceError::UserAlreadyInGalaxy)));
+        assert!(
+            matches!(duplicate_result, Err(UserServiceError::UserAlreadyInGalaxy)),
+            "unexpected rejoin result: {duplicate_result:?}"
+        );
 
-        // Check that account name can't be reused
-        let user2 = user_service.auth()
-            .register_user("testuser2", "test2@example.com", "password")
+        let user2 = user_service
+            .auth()
+            .register_user("testuser2", "test2@example.invalid", "test-only")
             .await
             .expect("Failed to register user2");
 
         let name_taken_result = user_service
-            .join_galaxy(user2.id, galaxy_name, account_name, &mut galaxy)
+            .join_galaxy(user2.id, galaxy_name, account_name, &app_state)
             .await;
-        assert!(matches!(name_taken_result, Err(UserServiceError::AccountNameTaken)));
+        assert!(
+            matches!(name_taken_result, Err(UserServiceError::AccountNameTaken)),
+            "unexpected name collision result: {name_taken_result:?}"
+        );
     }
 
     #[tokio::test]
-    #[ignore] // TODO: Update test to use AppState
     async fn test_user_galaxy_accounts() {
-        let db = Database::new_test().await.expect("Failed to create test database");
-        let user_service = UserService::new(db.clone());
-
         let galaxy1 = "galaxy1";
         let galaxy2 = "galaxy2";
-        setup_test_galaxy(&db, galaxy1).await;
-        setup_test_galaxy(&db, galaxy2).await;
-
-        let mut galaxy1_instance = Galaxy::new(GalaxyConfig::default(), 0);
-        let mut galaxy2_instance = Galaxy::new(GalaxyConfig::default(), 0);
-
-        // Create a user
-        let user = user_service.auth()
-            .register_user("multiuser", "multi@example.com", "password")
+        let (app_state, user_service) = setup(&[galaxy1, galaxy2]).await;
+        let user = user_service
+            .auth()
+            .register_user("multiuser", "multi@example.invalid", "test-only")
             .await
             .expect("Failed to register user");
 
-        // Join first galaxy
+        let account_name = "TestAccount";
         let (account1, _) = user_service
-            .join_galaxy(user.id, galaxy1, "Account1", &mut galaxy1_instance)
+            .join_galaxy(user.id, galaxy1, account_name, &app_state)
             .await
             .expect("Failed to join galaxy1");
-
-        // Join second galaxy
-        let (_account2, _) = user_service
-            .join_galaxy(user.id, galaxy2, "Account2", &mut galaxy2_instance)
+        let (account2, _) = user_service
+            .join_galaxy(user.id, galaxy2, account_name, &app_state)
             .await
             .expect("Failed to join galaxy2");
+        assert_ne!(account1.id, account2.id);
 
-        // Get all user's galaxy accounts
         let accounts = user_service
             .get_user_galaxy_accounts(user.id)
             .await
             .expect("Failed to get user galaxy accounts");
 
         assert_eq!(accounts.len(), 2);
-        assert!(accounts.iter().any(|a| a.galaxy_name == galaxy1));
-        assert!(accounts.iter().any(|a| a.galaxy_name == galaxy2));
+        for (galaxy_name, account_id) in [(galaxy1, account1.id), (galaxy2, account2.id)] {
+            assert!(accounts.iter().any(|a| a.id == account_id));
 
-        // Get specific account
-        let specific_account = user_service
-            .get_user_galaxy_account(user.id, galaxy1)
-            .await
-            .expect("Failed to get specific account")
-            .expect("Account should exist");
+            let account = user_service
+                .get_user_galaxy_account(user.id, galaxy_name)
+                .await
+                .expect("Failed to get specific account")
+                .expect("Account should exist");
 
-        assert_eq!(specific_account.id, account1.id);
+            assert_eq!(account.id, account_id);
+            assert_eq!(account.galaxy_name, galaxy_name);
+            assert_eq!(account.account_name, account_name);
+        }
     }
-    */
 }
