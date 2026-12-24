@@ -7,6 +7,16 @@ default:
 # Build, test, and lint the workspace without starting the server.
 dev: build test (lint "clippy")
 
+# Build the package or run all host checks (including the package).
+nix action="check":
+    #!/usr/bin/env bash
+    set -e
+    case {{quote(action)}} in
+        build) nix build --no-update-lock-file --no-link -L ;;
+        check|full) nix flake check --no-update-lock-file -L ;;
+        *) echo 'Usage: just nix [build|check|full]' >&2; exit 1 ;;
+    esac
+
 # Build the workspace (pass --release for an optimized build).
 build *args:
     cargo build --locked --workspace {{args}}

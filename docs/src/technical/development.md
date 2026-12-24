@@ -33,9 +33,23 @@ just fmt check
 just docs
 ```
 
-`just fmt` applies Rust and Nix formatting. The existing Nix checks (including
-dependency audit and pre-commit checks in a disposable build tree) are still
-available via `nix flake check` or as individual outputs listed by `nix flake show`.
+`just fmt` applies Rust and Nix formatting.
+
+### Full Nix Check
+
+From a clean checkout, run `just nix full` (or `nix develop -c just nix full`
+if Just isn't installed). This runs `nix flake check` for the host system with
+lock updates disabled. `just nix check` runs the same gate because the package
+is itself a check. Use `just nix build` for the package alone, without a result link.
+
+The gate builds the game, Rust docs and mdBook, checks formatting and strict
+Clippy, runs pre-commit hooks and Nextest (including the in-memory player smoke),
+and audits dependencies against the pinned RustSec database. On x86_64 Linux it
+also runs Tarpaulin. No server or local database is needed. Nix uses tracked
+sources and can reuse successful builds; cached tests do not run again.
+
+To isolate a failure, list checks with `nix flake show` and build one directly,
+for example `nix build --no-link -L .#checks.x86_64-linux.galactic-war-nextest`.
 
 ### Local Server and Player Smoke
 

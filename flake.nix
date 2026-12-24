@@ -97,11 +97,17 @@
           # Check docs build successfully
           galactic-war-doc = craneLib.cargoDoc commonArgs;
 
+          galactic-war-book =
+            pkgs.runCommand "galactic-war-book" {
+              nativeBuildInputs = with pkgs; [mdbook mdbook-mermaid];
+            } ''
+              mdbook build ${./docs} --dest-dir "$out"
+            '';
+
           # Check formatting
           galactic-war-fmt = craneLib.cargoFmt commonArgs;
 
           # Run tests with cargo-nextest
-          # Note: This provides limited value, as tests are already run in the build
           galactic-war-nextest = craneLib.cargoNextest commonArgs;
 
           # Audit dependencies
