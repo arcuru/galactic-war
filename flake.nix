@@ -94,8 +94,17 @@
                 cargoClippyExtraArgs = "--all-targets -- --deny warnings";
               });
 
-          # Check docs build successfully
-          galactic-war-doc = craneLib.cargoDoc commonArgs;
+          # Both targets document as `galactic_war`, so build them in separate target directories.
+          galactic-war-doc = craneLib.cargoDoc (commonArgs
+            // {
+              cargoDocExtraArgs = "--no-deps -p galactic-war --lib";
+            });
+
+          galactic-war-bin-doc = craneLib.cargoDoc (commonArgs
+            // {
+              pname = "galactic-war-bin";
+              cargoDocExtraArgs = "--no-deps -p galactic-war-bin --bin galactic-war";
+            });
 
           galactic-war-book =
             pkgs.runCommand "galactic-war-book" {
