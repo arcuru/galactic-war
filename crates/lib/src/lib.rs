@@ -2,6 +2,7 @@ use game_system::EventInfo;
 use indexmap::IndexMap;
 use rand::Rng;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod app;
 pub mod app_config;
@@ -56,11 +57,21 @@ pub struct Galaxy {
 struct DirtySystems {
     coords: HashSet<Coords>,
     needs_persist: bool,
+
+    /// In-memory identifier of the last dirty mark, retained after acknowledgement.
+    generation: u64,
 }
 
 impl DirtySystems {
     fn mark(&mut self, coords: Coords) {
         self.coords.insert(coords);
+        self.mark_dirty();
+    }
+
+    fn mark_dirty(&mut self) {
+        // A replacement galaxy under the same name must not match an older snapshot.
+        static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+        self.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         self.needs_persist = true;
     }
 
@@ -351,7 +362,7 @@ impl Galaxy {
 
     pub fn mark_all_dirty(&mut self) {
         self.dirty.coords.extend(self.systems.keys().copied());
-        self.dirty.needs_persist = true;
+        self.dirty.mark_dirty();
     }
 
     /// Replace the systems and clear change tracking.
