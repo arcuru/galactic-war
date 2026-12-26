@@ -26,6 +26,11 @@ against the pinned RustSec database. It also runs Tarpaulin on x86_64 Linux.
 The gate needs no server or local database. Nix uses Git-tracked sources, so
 add new source files to Git before checking them. Cached checks do not rerun.
 
+The pinned RustSec scan checks `Cargo.lock` against known security advisories; it
+is separate from crates.io index-based checks for yanked crate versions. When
+index entries are missing, yank status for those crates is unknown. A successful
+Nix gate therefore does not establish that every locked crate is not yanked.
+
 GitHub Actions builds and tests the Rust workspace and checks Rust formatting
 and Clippy. It does not run this full Nix gate.
 
