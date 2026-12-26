@@ -27,3 +27,12 @@ reset, formatting and documentation builds.
 ## Repository
 
 Please open issues and pull requests on [GitHub](https://github.com/arcuru/galactic-war).
+
+## License
+
+Copyright (c) 2024 Patrick Jackson.
+
+Galactic War is licensed under the [GNU Affero General Public License](LICENSE),
+version 3 or (at your option) any later version (`AGPL-3.0-or-later`).
+The [documentation's third-party notices](docs/src/licenses.md) cover the bundled
+Mermaid assets, which retain their own licenses.

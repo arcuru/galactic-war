@@ -30,3 +30,7 @@
 - [Database Persistence](./technical/persistence.md)
 - [Web Interface](./technical/api.md)
 - [Development](./technical/development.md)
+
+---
+
+[Licenses](./licenses.md)
