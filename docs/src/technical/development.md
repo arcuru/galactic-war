@@ -14,8 +14,17 @@ just nix full
 The shell provides the pinned Rust toolchain, Just, Nextest and mdBook tools.
 `just` lists the recipes. `just dev` builds the workspace, runs the tests and
 checks Clippy without starting the server. Run `just fmt check` to verify Rust
-and Nix formatting without editing files. Run `just docs` to build the book in
-`docs/book/` and the Rust API docs in `target/doc/`.
+and Nix formatting without editing files.
+
+Run `just docs` to build the book and both Rust API indexes:
+
+- Book: `docs/book/index.html`
+- Library: `target/doc/galactic_war/index.html`
+- Binary: `target/bin-docs/doc/galactic_war/index.html`
+
+If you set `CARGO_TARGET_DIR`, it replaces `target` in both API paths. The two
+Rust targets share the crate name `galactic_war`, so their indexes are built
+separately.
 
 ## Full Nix Check
 

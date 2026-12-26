@@ -49,7 +49,9 @@ fmt mode="write":
 # Build the mdBook and Rust API documentation.
 docs:
     mdbook build docs
-    cargo doc --locked --workspace
+    # Both targets document as `galactic_war`, so keep their outputs separate.
+    cargo doc --locked --no-deps -p galactic-war --lib
+    cargo doc --locked --no-deps -p galactic-war-bin --bin galactic-war --target-dir "${CARGO_TARGET_DIR:-target}/bin-docs"
 
 # Generate an HTML coverage report in target/coverage.
 coverage:
