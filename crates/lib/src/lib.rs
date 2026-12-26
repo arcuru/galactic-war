@@ -242,10 +242,19 @@ impl Galaxy {
             let system = System::new(initial_tick, &config.systems, &config);
             systems.insert((x, y).into(), system);
         }
+        Self::from_systems(config, initial_tick, systems)
+    }
+
+    /// Assemble a galaxy from existing systems without generating new ones.
+    pub(crate) fn from_systems(
+        config: GalaxyConfig,
+        tick: usize,
+        systems: HashMap<Coords, System>,
+    ) -> Self {
         Self {
             config,
             systems,
-            tick: initial_tick,
+            tick,
             dirty: DirtySystems::default(),
         }
     }
@@ -345,7 +354,7 @@ impl Galaxy {
         self.dirty.needs_persist = true;
     }
 
-    /// Replace the systems HashMap (used when loading from database)
+    /// Replace the systems and clear change tracking.
     pub fn replace_systems(&mut self, systems: HashMap<Coords, System>) {
         self.systems = systems;
         self.clear_dirty_flag();

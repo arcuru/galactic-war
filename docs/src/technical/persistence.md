@@ -6,8 +6,9 @@ Those migrations define the schema for galaxies, systems, structures, events,
 users, galaxy accounts and sessions.
 
 The game works on galaxy state in memory. With persistence enabled, it loads
-saved galaxies on startup and saves dirty state periodically. A galaxy's
-configuration is stored as YAML in the database when the galaxy is created.
+saved galaxies on startup and saves dirty state periodically. Creating a galaxy
+stores its YAML configuration and generated systems in one transaction. On
+startup, only stored systems are loaded; missing systems are not regenerated.
 Restarting with a rebuilt server does not replace the rules of existing galaxies.
 Stopping the server with Ctrl-C does not force a final save.
 

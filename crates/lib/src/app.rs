@@ -99,88 +99,50 @@ impl AppState {
         config: &GalaxyConfig,
         initial_tick: usize,
     ) -> Result<String, String> {
-        // Check if galaxy already exists in memory
-        let galaxy_exists = {
-            let galaxies = self.galaxies.lock().await;
-            galaxies.contains_key(galaxy_name)
+        let pm = {
+            let mut galaxies = self.galaxies.lock().await;
+            if galaxies.contains_key(galaxy_name) {
+                return Err(format!("Galaxy {galaxy_name} already exists in memory"));
+            }
+            let Some(pm) = &self.persistence_manager else {
+                galaxies.insert(
+                    galaxy_name.to_string(),
+                    Galaxy::new(config.clone(), initial_tick),
+                );
+                return Ok(format!("Galaxy {galaxy_name} created"));
+            };
+            pm
         };
 
-        if galaxy_exists {
-            return Err(format!("Galaxy {} already exists in memory", galaxy_name));
-        }
-
-        if let Some(ref pm) = self.persistence_manager {
-            // Check if galaxy exists in database
-            match pm.galaxy_exists_in_db(galaxy_name).await {
-                Ok(true) => {
-                    // Try to load from database
-                    match pm.load_galaxy(galaxy_name).await {
-                        Ok(Some(galaxy)) => {
-                            {
-                                let mut galaxies = self.galaxies.lock().await;
-                                galaxies.insert(galaxy_name.to_string(), galaxy);
-                            }
-                            return Ok(format!("Galaxy {} loaded from database", galaxy_name));
-                        }
-                        Ok(None) => {
-                            return Err(format!(
-                                "Galaxy {} exists in database but failed to load",
-                                galaxy_name
-                            ));
-                        }
-                        Err(e) => {
-                            return Err(format!(
-                                "Database error while loading galaxy {}: {}",
-                                galaxy_name, e
-                            ));
-                        }
-                    }
-                }
-                Ok(false) => {
-                    // Galaxy doesn't exist, create it
-                    let config_yaml = serde_yaml::to_string(config)
-                        .map_err(|e| format!("Failed to serialize config: {}", e))?;
-
-                    match pm
-                        .database()
-                        .create_galaxy(galaxy_name, &config_yaml, initial_tick)
-                        .await
-                    {
-                        Ok(_) => log::info!("Created galaxy {} in database", galaxy_name),
-                        Err(e) => log::error!(
-                            "Failed to create galaxy {} in database: {}",
-                            galaxy_name,
-                            e
-                        ),
-                    }
-                }
-                Err(e) => log::error!("Database error checking galaxy existence: {}", e),
-            }
-        }
-
-        // Create galaxy in memory
-        let galaxy = Galaxy::new(config.clone(), initial_tick);
-
+        let (galaxy, outcome) = if pm
+            .galaxy_exists_in_db(galaxy_name)
+            .await
+            .map_err(|e| format!("Database error checking galaxy {galaxy_name}: {e}"))?
         {
-            let mut galaxies = self.galaxies.lock().await;
-            galaxies.insert(galaxy_name.to_string(), galaxy);
-        }
+            let galaxy = pm
+                .load_galaxy(galaxy_name)
+                .await
+                .map_err(|e| format!("Database error while loading galaxy {galaxy_name}: {e}"))?
+                .ok_or_else(|| {
+                    format!("Galaxy {galaxy_name} exists in database but failed to load")
+                })?;
+            (galaxy, "loaded from database")
+        } else {
+            let galaxy = pm
+                .database()
+                .create_galaxy_with_config(galaxy_name, config, initial_tick)
+                .await
+                .map_err(|e| format!("Failed to create galaxy {galaxy_name} in database: {e}"))?;
+            (galaxy, "created")
+        };
 
-        if let Some(ref pm) = self.persistence_manager {
-            // Save initial state to database - we need to clone the galaxy to avoid holding lock across await
-            let galaxy_clone = {
-                let galaxies = self.galaxies.lock().await;
-                galaxies.get(galaxy_name).cloned()
-            };
-
-            if let Some(mut galaxy) = galaxy_clone
-                && let Err(e) = pm.save_galaxy(galaxy_name, &mut galaxy).await
-            {
-                log::error!("Failed to persist new galaxy {}: {}", galaxy_name, e);
-            }
-        }
-
-        Ok(format!("Galaxy {} created", galaxy_name))
+        // A concurrent lookup may already have loaded the committed galaxy.
+        self.galaxies
+            .lock()
+            .await
+            .entry(galaxy_name.to_string())
+            .or_insert(galaxy);
+        Ok(format!("Galaxy {galaxy_name} {outcome}"))
     }
 
     /// Get galaxy details with auto-loading from database if not in memory
@@ -525,6 +487,131 @@ mod tests {
         // Test getting galaxy stats
         let stats = app_state.get_galaxy_stats("ops_test", 100).await;
         assert!(stats.is_ok());
+    }
+
+    fn one_site_config() -> GalaxyConfig {
+        serde_yaml::from_str(
+            "system_count: 1
+size: { x: 0, y: 0 }
+systems:
+  structures: { colony: { starting_level: 2 } }
+  resources: { metal: 23, crew: 17, water: 31 }",
+        )
+        .unwrap()
+    }
+
+    fn assert_initial_snapshot(galaxy: &Galaxy, rules: &GalaxyConfig) {
+        use crate::{Resources, StructureType};
+
+        assert!(!galaxy.needs_persist());
+        assert!(galaxy.get_dirty_systems().is_empty());
+        assert_eq!(
+            serde_yaml::to_value(galaxy.get_config()).unwrap(),
+            serde_yaml::to_value(rules).unwrap(),
+        );
+        assert_eq!(galaxy.get_tick(), 42);
+        assert_eq!(galaxy.systems().len(), 1);
+        let system = &galaxy.systems()[&Coords { x: 0, y: 0 }];
+        assert_eq!(system.get_current_tick(), 42);
+        assert_eq!(system.get_structures(), [(StructureType::Colony, 2)]);
+        assert_eq!(
+            system.get_resources(),
+            Resources {
+                metal: 23,
+                crew: 17,
+                water: 31,
+            },
+        );
+    }
+
+    async fn check_generated_site_reopens(
+        options: sqlx::sqlite::SqliteConnectOptions,
+        via_app: bool,
+    ) {
+        let url = format!("sqlite:{}", options.get_filename().display());
+        let db = Database::connect(&url).await.unwrap();
+        let rules = one_site_config();
+        let persistence = PersistenceConfig {
+            enabled: false,
+            ..Default::default()
+        };
+        if via_app {
+            let app = AppState::with_database(db.clone(), persistence.clone())
+                .await
+                .unwrap();
+            app.create_galaxy("generated", &rules, 42).await.unwrap();
+            assert_initial_snapshot(&app.galaxies.lock().await["generated"], &rules);
+            app.shutdown_gracefully().await.unwrap();
+        } else {
+            let galaxy = db
+                .create_galaxy_with_config("generated", &rules, 42)
+                .await
+                .unwrap();
+            assert_initial_snapshot(&galaxy, &rules);
+        }
+        db.close().await;
+
+        let db = Database::connect(&url).await.unwrap();
+        let app = AppState::with_database(db.clone(), persistence)
+            .await
+            .unwrap();
+        assert_initial_snapshot(&app.galaxies.lock().await["generated"], &rules);
+        app.shutdown().await.unwrap();
+        db.close().await;
+    }
+
+    // Inspect without running the simulation or marking systems dirty.
+    #[sqlx::test(migrations = false)]
+    async fn generated_site_reopens_after_app_creation(
+        _pool_options: sqlx::sqlite::SqlitePoolOptions,
+        options: sqlx::sqlite::SqliteConnectOptions,
+    ) {
+        check_generated_site_reopens(options, true).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn generated_site_reopens_after_database_creation(
+        _pool_options: sqlx::sqlite::SqlitePoolOptions,
+        options: sqlx::sqlite::SqliteConnectOptions,
+    ) {
+        check_generated_site_reopens(options, false).await;
+    }
+
+    #[tokio::test]
+    async fn failed_initial_snapshot_rolls_back_and_can_be_retried() {
+        let db = Database::new_test().await.unwrap();
+        let app = AppState::with_database(
+            db.clone(),
+            PersistenceConfig {
+                enabled: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query(
+            "CREATE TRIGGER reject_structure BEFORE INSERT ON structures
+             BEGIN SELECT RAISE(ABORT, 'initial structure rejected'); END",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+
+        let rules = one_site_config();
+        let error = app.create_galaxy("retry", &rules, 42).await.unwrap_err();
+        assert!(error.contains("initial structure rejected"), "{error}");
+        assert!(!app.galaxies.lock().await.contains_key("retry"));
+        assert!(!db.galaxy_exists("retry").await.unwrap());
+        assert!(db.get_systems("retry").await.unwrap().is_empty());
+
+        sqlx::query("DROP TRIGGER reject_structure")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        app.create_galaxy("retry", &rules, 42).await.unwrap();
+        assert_initial_snapshot(&db.load_galaxy("retry").await.unwrap().unwrap(), &rules);
+        app.shutdown().await.unwrap();
+        db.close().await;
     }
 
     // SQLx supplies a disposable file; Database runs the usual startup migrations.
