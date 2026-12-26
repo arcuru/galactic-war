@@ -28,35 +28,42 @@ impl Database {
         config_file: &str,
         tick: usize,
     ) -> Result<(), PersistenceError> {
+        Self::insert_galaxy(&self.pool, galaxy_name, config_file, tick).await
+    }
+
+    async fn insert_galaxy<'a>(
+        executor: impl sqlx::SqliteExecutor<'a>,
+        galaxy_name: &str,
+        config_file: &str,
+        tick: usize,
+    ) -> Result<(), PersistenceError> {
         sqlx::query("INSERT INTO galaxies (name, config_file, tick) VALUES (?, ?, ?)")
             .bind(galaxy_name)
             .bind(config_file)
             .bind(tick as i64)
-            .execute(&self.pool)
+            .execute(executor)
             .await?;
 
         Ok(())
     }
 
-    /// Create a new galaxy with full configuration and initial state
+    /// Atomically persist the configuration and generated systems of a new galaxy.
     pub async fn create_galaxy_with_config(
         &self,
         galaxy_name: &str,
         config: &GalaxyConfig,
         initial_tick: usize,
     ) -> Result<Galaxy, PersistenceError> {
-        // Serialize configuration to YAML
         let config_yaml = serde_yaml::to_string(config)?;
-
-        // Create galaxy in database
-        self.create_galaxy(galaxy_name, &config_yaml, initial_tick)
-            .await?;
-
-        // Create galaxy struct
         let galaxy = Galaxy::new(config.clone(), initial_tick);
 
-        // Save initial state
-        self.save_galaxy_state(galaxy_name, &galaxy).await?;
+        let mut tx = self.pool.begin().await?;
+        Self::insert_galaxy(&mut *tx, galaxy_name, &config_yaml, initial_tick).await?;
+        // The initial snapshot includes every generated system, not just dirty systems.
+        for (coords, system) in galaxy.systems() {
+            Self::save_system_with_tx(&mut tx, galaxy_name, coords, system).await?;
+        }
+        tx.commit().await?;
 
         Ok(galaxy)
     }
@@ -142,12 +149,7 @@ impl Database {
 
         if !galaxy_exists {
             // Create galaxy record if it doesn't exist
-            sqlx::query("INSERT INTO galaxies (name, config_file, tick) VALUES (?, ?, ?)")
-                .bind(galaxy_name)
-                .bind("") // Empty config file for existing galaxies
-                .bind(galaxy.get_tick() as i64)
-                .execute(&mut *tx)
-                .await?;
+            Self::insert_galaxy(&mut *tx, galaxy_name, "", galaxy.get_tick()).await?;
         } else {
             // Update galaxy metadata
             sqlx::query(
@@ -174,45 +176,7 @@ impl Database {
         // Save dirty systems
         for coords in systems_to_save {
             if let Some(system) = galaxy.systems().get(&coords) {
-                let system_id = self
-                    .save_system_with_tx(&mut tx, galaxy_name, &coords, system)
-                    .await?;
-
-                // Save structures for this system
-                let structures = system.get_structures();
-                for (structure_type, level) in structures {
-                    sqlx::query(
-                        r#"
-                        INSERT INTO structures (system_id, structure_type, level, updated_at)
-                        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                        ON CONFLICT(system_id, structure_type) DO UPDATE SET
-                            level = excluded.level,
-                            updated_at = CURRENT_TIMESTAMP
-                        "#,
-                    )
-                    .bind(system_id)
-                    .bind(structure_type.to_string().to_lowercase())
-                    .bind(level as i64)
-                    .execute(&mut *tx)
-                    .await?;
-                }
-
-                // Clear existing events and save new ones
-                sqlx::query("DELETE FROM events WHERE system_id = ?")
-                    .bind(system_id)
-                    .execute(&mut *tx)
-                    .await?;
-
-                for event in system.get_events() {
-                    let structure_type = event.structure.map(|s| s.to_string().to_lowercase());
-                    sqlx::query("INSERT INTO events (system_id, completion_tick, action_type, structure_type) VALUES (?, ?, ?, ?)")
-                        .bind(system_id)
-                        .bind(event.completion as i64)
-                        .bind(format!("{:?}", event.action))
-                        .bind(structure_type)
-                        .execute(&mut *tx)
-                        .await?;
-                }
+                Self::save_system_with_tx(&mut tx, galaxy_name, &coords, system).await?;
             }
         }
 
@@ -220,14 +184,14 @@ impl Database {
         Ok(())
     }
 
-    /// Helper method to save a system within a transaction
+    /// Save a system and its dependent rows within a transaction.
     async fn save_system_with_tx(
-        &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         galaxy_name: &str,
         coords: &Coords,
         system: &System,
-    ) -> Result<i64, PersistenceError> {
+    ) -> Result<(), PersistenceError> {
+        let conn = &mut **tx;
         let resources = system.get_resources();
         let current_tick = system.get_current_tick();
 
@@ -252,10 +216,44 @@ impl Database {
         .bind(resources.crew as i64)
         .bind(resources.water as i64)
         .bind(current_tick as i64)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *conn)
         .await?;
+        let system_id: i64 = row.get("id");
 
-        Ok(row.get("id"))
+        for (structure_type, level) in system.get_structures() {
+            sqlx::query(
+                r#"
+                INSERT INTO structures (system_id, structure_type, level, updated_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(system_id, structure_type) DO UPDATE SET
+                    level = excluded.level,
+                    updated_at = CURRENT_TIMESTAMP
+                "#,
+            )
+            .bind(system_id)
+            .bind(structure_type.to_string().to_lowercase())
+            .bind(level as i64)
+            .execute(&mut *conn)
+            .await?;
+        }
+
+        sqlx::query("DELETE FROM events WHERE system_id = ?")
+            .bind(system_id)
+            .execute(&mut *conn)
+            .await?;
+
+        for event in system.get_events() {
+            let structure_type = event.structure.map(|s| s.to_string().to_lowercase());
+            sqlx::query("INSERT INTO events (system_id, completion_tick, action_type, structure_type) VALUES (?, ?, ?, ?)")
+                .bind(system_id)
+                .bind(event.completion as i64)
+                .bind(format!("{:?}", event.action))
+                .bind(structure_type)
+                .execute(&mut *conn)
+                .await?;
+        }
+
+        Ok(())
     }
 
     /// Load complete galaxy state from database
@@ -271,23 +269,18 @@ impl Database {
         let config: GalaxyConfig = serde_yaml::from_str(&galaxy_row.config_file)?;
 
         // Load all systems for this galaxy
-        let current_tick = galaxy_row.tick_as_usize();
-        let systems = self
-            .load_systems_for_galaxy(galaxy_name, current_tick)
-            .await?;
-
-        // Create galaxy with loaded data
-        let mut galaxy = Galaxy::new(config, current_tick);
-        galaxy.replace_systems(systems);
-
-        Ok(Some(galaxy))
+        let systems = self.load_systems_for_galaxy(galaxy_name).await?;
+        Ok(Some(Galaxy::from_systems(
+            config,
+            galaxy_row.tick_as_usize(),
+            systems,
+        )))
     }
 
     /// Load all systems for a galaxy from database
     async fn load_systems_for_galaxy(
         &self,
         galaxy_name: &str,
-        _galaxy_current_tick: usize,
     ) -> Result<HashMap<Coords, System>, PersistenceError> {
         let system_rows = self.get_systems(galaxy_name).await?;
         let mut systems = HashMap::new();
@@ -456,69 +449,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_galaxy_with_config_creation() {
-        let db = Database::new_test()
-            .await
-            .expect("Failed to create test database");
-
-        let galaxy_name = "config_test_galaxy";
-
-        // Create a minimal galaxy config for testing
-        let config = GalaxyConfig::default();
-
-        // Test galaxy creation with config
+    async fn intentionally_empty_galaxy_stays_empty() {
+        let db = Database::new_test().await.unwrap();
         let galaxy = db
-            .create_galaxy_with_config(galaxy_name, &config, 0)
+            .create_galaxy_with_config("empty", &GalaxyConfig::default(), 100)
             .await
-            .expect("Failed to create galaxy with config");
+            .unwrap();
+        assert!(galaxy.systems().is_empty());
+        assert!(!galaxy.needs_persist());
 
-        assert_eq!(galaxy.get_tick(), 0);
-
-        // Verify galaxy exists in database
-        assert!(
-            db.galaxy_exists(galaxy_name)
-                .await
-                .expect("Failed to check galaxy existence")
-        );
+        let loaded = db.load_galaxy("empty").await.unwrap().unwrap();
+        assert_eq!(loaded.get_tick(), 100);
+        assert_eq!(loaded.get_config().system_count, 0);
+        assert!(loaded.systems().is_empty());
+        assert!(!loaded.needs_persist());
 
         db.close().await;
     }
 
     #[tokio::test]
-    async fn test_galaxy_load_save_cycle() {
-        let db = Database::new_test()
+    async fn loading_metadata_only_does_not_generate_systems() {
+        let db = Database::new_test().await.unwrap();
+        // A rule that this version cannot generate from makes any accidental generation fail.
+        let config_yaml = "system_count: 1
+size: { x: 0, y: 0 }
+systems:
+  structures: { retired_structure: { starting_level: 1 } }
+  resources: {}";
+        db.create_galaxy("metadata_only", config_yaml, 100)
             .await
-            .expect("Failed to create test database");
+            .unwrap();
 
-        let galaxy_name = "load_save_test";
-
-        // Create a galaxy with config
-        let config = GalaxyConfig::default();
-        let mut galaxy = db
-            .create_galaxy_with_config(galaxy_name, &config, 100)
-            .await
-            .expect("Failed to create galaxy");
-
-        // Mark some systems as dirty to test persistence
-        galaxy.mark_all_dirty();
-
-        // Save the galaxy
-        db.save_galaxy_state(galaxy_name, &galaxy)
-            .await
-            .expect("Failed to save galaxy state");
-
-        // Load the galaxy back
-        let loaded_galaxy = db
-            .load_galaxy(galaxy_name)
-            .await
-            .expect("Failed to load galaxy")
-            .expect("Galaxy should exist");
-
-        // Verify tick is preserved
-        assert_eq!(loaded_galaxy.get_tick(), 100);
-
-        // Verify systems count matches
-        assert_eq!(loaded_galaxy.systems().len(), galaxy.systems().len());
+        let loaded = db.load_galaxy("metadata_only").await.unwrap().unwrap();
+        assert_eq!(loaded.get_tick(), 100);
+        assert_eq!(loaded.get_config().system_count, 1);
+        assert!(loaded.systems().is_empty());
+        assert!(!loaded.needs_persist());
 
         db.close().await;
     }
