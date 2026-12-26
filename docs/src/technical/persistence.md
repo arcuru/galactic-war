@@ -12,6 +12,11 @@ startup, only stored systems are loaded; missing systems are not regenerated.
 Restarting with a rebuilt server does not replace the rules of existing galaxies.
 Stopping the server with Ctrl-C does not force a final save.
 
+Joining a galaxy saves the account, owned home system, and starting structure
+levels in one transaction. A rejected join does not consume a site or reserve
+an account name. A successful join does not need to wait for the next autosave
+to survive a restart.
+
 ## Runtime Settings
 
 | Variable                              | Binary default           | Purpose                                  |

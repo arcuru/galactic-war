@@ -367,6 +367,14 @@ impl Galaxy {
 
     /// Create a new system for a user at a random available location
     pub fn create_user_system(&mut self, tick: usize) -> Option<Coords> {
+        let (coords, system) = self.prepare_user_system(tick)?;
+        self.systems.insert(coords, system);
+        self.mark_system_dirty(coords);
+        Some(coords)
+    }
+
+    /// Prepare a starting system without changing the map or its dirty state.
+    pub(crate) fn prepare_user_system(&self, tick: usize) -> Option<(Coords, System)> {
         let mut rng = rand::thread_rng();
         let max_attempts = 1000;
 
@@ -376,11 +384,8 @@ impl Galaxy {
             let coords = (x, y).into();
 
             if !self.systems.contains_key(&coords) {
-                // Found an empty location, create a new system
                 let system = System::new(tick, &self.config.systems, &self.config);
-                self.systems.insert(coords, system);
-                self.mark_system_dirty(coords);
-                return Some(coords);
+                return Some((coords, system));
             }
         }
 

@@ -220,22 +220,7 @@ impl Database {
         .await?;
         let system_id: i64 = row.get("id");
 
-        for (structure_type, level) in system.get_structures() {
-            sqlx::query(
-                r#"
-                INSERT INTO structures (system_id, structure_type, level, updated_at)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(system_id, structure_type) DO UPDATE SET
-                    level = excluded.level,
-                    updated_at = CURRENT_TIMESTAMP
-                "#,
-            )
-            .bind(system_id)
-            .bind(structure_type.to_string().to_lowercase())
-            .bind(level as i64)
-            .execute(&mut *conn)
-            .await?;
-        }
+        super::structures::save_system_structures(conn, system_id, system).await?;
 
         sqlx::query("DELETE FROM events WHERE system_id = ?")
             .bind(system_id)

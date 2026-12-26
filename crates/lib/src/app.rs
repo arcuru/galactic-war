@@ -166,13 +166,11 @@ impl AppState {
             match pm.load_galaxy(galaxy_name).await {
                 Ok(Some(galaxy)) => {
                     let mut galaxies = self.galaxies.lock().await;
-                    galaxies.insert(galaxy_name.to_string(), galaxy);
-                    // Now try again to get the details
-                    if let Some(galaxy) = galaxies.get_mut(galaxy_name) {
-                        galaxy.get_details(tick, coords, structure)
-                    } else {
-                        Err("Failed to insert loaded galaxy into memory".to_string())
-                    }
+                    // A galaxy published while loading may already contain a new colony.
+                    galaxies
+                        .entry(galaxy_name.to_string())
+                        .or_insert(galaxy)
+                        .get_details(tick, coords, structure)
                 }
                 Ok(None) => Err(format!("Galaxy '{}' not found in database", galaxy_name)),
                 Err(e) => Err(format!("Database error loading galaxy: {}", e)),
@@ -327,7 +325,7 @@ impl AppState {
             match pm.load_galaxy(galaxy_name).await {
                 Ok(Some(galaxy)) => {
                     let mut galaxies = self.galaxies.lock().await;
-                    galaxies.insert(galaxy_name.to_string(), galaxy);
+                    galaxies.entry(galaxy_name.to_string()).or_insert(galaxy);
                     Ok(())
                 }
                 Ok(None) => Err(format!("Galaxy '{}' not found in database", galaxy_name)),
@@ -639,7 +637,7 @@ systems:
             ..Default::default()
         };
 
-        let (user_id, account_id, coords) = {
+        let (user_id, account_id, coords, saved_tick) = {
             let db = Database::connect(&url).await.unwrap();
             let app = AppState::with_database(db.clone(), persistence.clone())
                 .await
@@ -656,11 +654,16 @@ systems:
                 .await
                 .unwrap();
 
+            let saved_tick =
+                app.galaxies().lock().await[galaxy_name].systems()[&coords].get_current_tick() + 1;
+            app.get_galaxy_details(galaxy_name, saved_tick, coords, None)
+                .await
+                .unwrap();
             app.shutdown_gracefully().await.unwrap();
             drop(users);
             drop(app);
             db.close().await;
-            (user.id, account.id, coords)
+            (user.id, account.id, coords, saved_tick)
         };
 
         let db = Database::connect(&url).await.unwrap();
@@ -670,9 +673,9 @@ systems:
         {
             let galaxies = app.galaxies().lock().await;
             let galaxy = galaxies.get(galaxy_name).expect("galaxy loaded at startup");
-            assert_eq!(galaxy.get_tick(), tick);
+            assert_eq!(galaxy.get_tick(), saved_tick);
             let system = galaxy.systems().get(&coords).expect("home system loaded");
-            // Joining writes an owned system row; only the galaxy save writes the colony.
+            assert_eq!(system.get_current_tick(), saved_tick);
             assert_eq!(system.get_structures(), vec![(StructureType::Colony, 1)]);
         }
         let users = UserService::new(db.clone());
