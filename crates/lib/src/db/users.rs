@@ -1,10 +1,31 @@
 use super::{Database, PersistenceError};
 
-use crate::models::{UserGalaxyAccountRow, UserRow, UserSessionRow};
+use crate::{
+    Coords, System,
+    models::{UserGalaxyAccountRow, UserRow, UserSessionRow},
+};
 
 use chrono::{DateTime, Utc};
 
 use sqlx::Row;
+
+async fn insert_galaxy_account<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    user_id: i64,
+    galaxy_name: &str,
+    account_name: &str,
+) -> Result<UserGalaxyAccountRow, PersistenceError> {
+    Ok(sqlx::query_as(
+        "INSERT INTO user_galaxy_accounts (user_id, galaxy_name, account_name, last_active)
+         VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+         RETURNING id, user_id, galaxy_name, account_name, joined_at, last_active",
+    )
+    .bind(user_id)
+    .bind(galaxy_name)
+    .bind(account_name)
+    .fetch_one(executor)
+    .await?)
+}
 
 impl Database {
     /// Create a new user account
@@ -106,20 +127,40 @@ impl Database {
         galaxy_name: &str,
         account_name: &str,
     ) -> Result<i64, PersistenceError> {
-        let result = sqlx::query(
-            r#"
-            INSERT INTO user_galaxy_accounts (user_id, galaxy_name, account_name, last_active)
-            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-            RETURNING id
-            "#,
-        )
-        .bind(user_id)
-        .bind(galaxy_name)
-        .bind(account_name)
-        .fetch_one(&self.pool)
-        .await?;
+        let account = insert_galaxy_account(&self.pool, user_id, galaxy_name, account_name).await?;
+        Ok(account.id)
+    }
 
-        Ok(result.get("id"))
+    /// Insert a galaxy account and its complete starting system as one unit.
+    pub(crate) async fn create_galaxy_account_with_system(
+        &self,
+        user_id: i64,
+        galaxy_name: &str,
+        account_name: &str,
+        coords: Coords,
+        system: &System,
+    ) -> Result<UserGalaxyAccountRow, PersistenceError> {
+        let mut tx = self.pool.begin().await?;
+        let account = insert_galaxy_account(&mut *tx, user_id, galaxy_name, account_name).await?;
+        let resources = system.get_resources();
+        // A coordinate collision must roll back the account, not replace the system.
+        let system_id = sqlx::query_scalar(
+            "INSERT INTO systems (galaxy_name, x, y, metal, crew, water, current_tick, user_galaxy_account_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(galaxy_name)
+        .bind(coords.x as i64)
+        .bind(coords.y as i64)
+        .bind(resources.metal as i64)
+        .bind(resources.crew as i64)
+        .bind(resources.water as i64)
+        .bind(system.get_current_tick() as i64)
+        .bind(account.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        super::structures::save_system_structures(&mut tx, system_id, system).await?;
+        tx.commit().await?;
+        Ok(account)
     }
 
     /// Get a user's galaxy account

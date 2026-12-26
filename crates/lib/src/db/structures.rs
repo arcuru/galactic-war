@@ -1,8 +1,49 @@
 use super::{Database, PersistenceError};
 
-use crate::models::StructureRow;
+use crate::{System, models::StructureRow};
 
 use sqlx::Row;
+
+async fn upsert_structure<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    system_id: i64,
+    structure_type: &str,
+    level: usize,
+) -> Result<(), PersistenceError> {
+    sqlx::query(
+        r#"
+        INSERT INTO structures (system_id, structure_type, level, updated_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(system_id, structure_type) DO UPDATE SET
+            level = excluded.level,
+            updated_at = CURRENT_TIMESTAMP
+        "#,
+    )
+    .bind(system_id)
+    .bind(structure_type)
+    .bind(level as i64)
+    .execute(executor)
+    .await?;
+
+    Ok(())
+}
+
+pub(super) async fn save_system_structures(
+    connection: &mut sqlx::SqliteConnection,
+    system_id: i64,
+    system: &System,
+) -> Result<(), PersistenceError> {
+    for (structure, level) in system.get_structures() {
+        upsert_structure(
+            &mut *connection,
+            system_id,
+            &structure.to_string().to_lowercase(),
+            level,
+        )
+        .await?;
+    }
+    Ok(())
+}
 
 impl Database {
     /// Save or update a structure for a system
@@ -12,22 +53,7 @@ impl Database {
         structure_type: &str,
         level: usize,
     ) -> Result<(), PersistenceError> {
-        sqlx::query(
-            r#"
-            INSERT INTO structures (system_id, structure_type, level, updated_at)
-            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(system_id, structure_type) DO UPDATE SET
-                level = excluded.level,
-                updated_at = CURRENT_TIMESTAMP
-            "#,
-        )
-        .bind(system_id)
-        .bind(structure_type)
-        .bind(level as i64)
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
+        upsert_structure(&self.pool, system_id, structure_type, level).await
     }
 
     /// Get all structures for a system
