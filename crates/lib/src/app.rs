@@ -234,17 +234,12 @@ impl AppState {
         // Ensure galaxy is loaded
         self.ensure_galaxy_loaded(galaxy_name).await?;
 
-        let result = {
-            let mut galaxies = self.galaxies.lock().await;
-            if let Some(galaxy) = galaxies.get_mut(galaxy_name) {
-                galaxy.build(tick, coords, structure)
-            } else {
-                return Err(format!("Galaxy '{}' not found", galaxy_name));
-            }
-        };
-
-        // Auto-persist on successful builds (the persistence manager will handle this automatically)
-        result
+        let mut galaxies = self.galaxies.lock().await;
+        if let Some(galaxy) = galaxies.get_mut(galaxy_name) {
+            galaxy.build(tick, coords, structure)
+        } else {
+            Err(format!("Galaxy '{}' not found", galaxy_name))
+        }
     }
 
     /// Get galaxy stats with auto-loading
@@ -609,6 +604,192 @@ mod tests {
         drop(users);
         app.shutdown().await.unwrap();
         db.close().await;
+    }
+
+    // SQLx supplies a disposable file; no background writer or wall-clock ticks.
+    #[sqlx::test(migrations = false)]
+    async fn advanced_systems_survive_reopen(
+        _pool_options: sqlx::sqlite::SqlitePoolOptions,
+        options: sqlx::sqlite::SqliteConnectOptions,
+    ) {
+        use crate::{EventCallback, Resources, StructureType, System};
+
+        const A: Coords = Coords { x: 0, y: 0 };
+        const B: Coords = Coords { x: 1, y: 0 };
+        const MINE: StructureType = StructureType::AsteroidMine;
+        const COMPLETION: usize = 100;
+        const DEBITED: Resources = Resources {
+            metal: 215,
+            crew: 190,
+            water: 240,
+        };
+
+        type EventState = (usize, EventCallback, Option<StructureType>);
+
+        fn mine_state(galaxy: &Galaxy) -> (Resources, usize, Vec<EventState>) {
+            let system = &galaxy.systems()[&B];
+            let level = system
+                .get_structures()
+                .into_iter()
+                .find(|(kind, _)| *kind == MINE)
+                .unwrap()
+                .1;
+            let events = system
+                .get_events()
+                .iter()
+                .map(|event| (event.completion, event.action.clone(), event.structure))
+                .collect();
+            (system.get_resources(), level, events)
+        }
+
+        enum Advance {
+            Read,
+            RejectBuild,
+            Stats,
+        }
+
+        let url = format!("sqlite:{}", options.get_filename().display());
+        let mut rules: GalaxyConfig =
+            serde_yaml::from_str(include_str!("../../bin/galaxies/blitz.yaml")).unwrap();
+        rules.system_count = 0;
+        rules.size.x = 1;
+        rules.size.y = 0;
+        let persistence = PersistenceConfig {
+            enabled: false,
+            ..Default::default()
+        };
+
+        for (name, read_a, advance, a_tick, dirty) in [
+            ("target_only", false, Advance::Read, 0, &[B][..]),
+            ("other_first", true, Advance::Read, 99, &[A, B][..]),
+            ("rejected_build", false, Advance::RejectBuild, 0, &[B][..]),
+            ("stats_catch_up", true, Advance::Stats, 99, &[B][..]),
+        ] {
+            let db = Database::connect(&url).await.unwrap();
+            let app = AppState::with_database(db.clone(), persistence.clone())
+                .await
+                .unwrap();
+            app.create_galaxy(name, &rules, 0).await.unwrap();
+            {
+                let mut galaxies = app.galaxies().lock().await;
+                let galaxy = galaxies.get_mut(name).unwrap();
+                for coords in [A, B] {
+                    galaxy
+                        .systems_mut()
+                        .insert(coords, System::new(0, &rules.systems, &rules));
+                }
+                galaxy.mark_all_dirty();
+            }
+            assert_eq!(app.save_all().await.unwrap(), 1);
+            app.build_structure(name, 0, B, MINE).await.unwrap();
+            assert_eq!(app.save_all().await.unwrap(), 1, "{name}: same-tick build");
+
+            if read_a {
+                app.get_galaxy_details(name, 99, A, None).await.unwrap();
+            }
+            match advance {
+                Advance::Read => {
+                    app.get_galaxy_details(name, 99, B, None).await.unwrap();
+                }
+                Advance::RejectBuild => assert_eq!(
+                    app.build_structure(name, 99, B, MINE).await.unwrap_err(),
+                    "Already building a structure"
+                ),
+                Advance::Stats => {
+                    // Persist A first so stats at the same galaxy tick must save only B.
+                    assert_eq!(app.save_all().await.unwrap(), 1);
+                    app.get_galaxy_stats(name, 99).await.unwrap();
+                }
+            }
+
+            let pending_dirty = app.galaxies().lock().await[name]
+                .get_dirty_systems()
+                .clone();
+            let saved = app.save_all().await.unwrap();
+            let mut live = app.galaxies().lock().await[name].clone();
+            drop(app);
+            db.close().await;
+
+            let db = Database::connect(&url).await.unwrap();
+            let app = AppState::with_database(db.clone(), persistence.clone())
+                .await
+                .unwrap();
+            {
+                let galaxies = app.galaxies().lock().await;
+                let loaded = &galaxies[name];
+                let ticks = |g: &Galaxy| {
+                    [
+                        g.get_tick(),
+                        g.systems()[&A].get_current_tick(),
+                        g.systems()[&B].get_current_tick(),
+                    ]
+                };
+                assert_eq!(ticks(loaded), [99, a_tick, 99], "{name}: reopened ticks");
+                assert_eq!(ticks(&live), ticks(loaded), "{name}: live ticks");
+                assert_eq!(
+                    mine_state(loaded),
+                    mine_state(&live),
+                    "{name}: pending state"
+                );
+                assert_eq!(
+                    mine_state(loaded),
+                    (
+                        DEBITED,
+                        0,
+                        vec![(COMPLETION, EventCallback::Build, Some(MINE))]
+                    ),
+                    "{name}: pending debit and event"
+                );
+            }
+            assert_eq!(saved, 1, "{name}: save after advance");
+            assert_eq!(
+                pending_dirty,
+                dirty.iter().copied().collect(),
+                "{name}: sparse save"
+            );
+
+            assert_eq!(
+                app.get_galaxy_details(name, 98, B, None).await.unwrap_err(),
+                "Tick is out of order"
+            );
+            app.get_galaxy_details(name, 99, B, None).await.unwrap();
+            assert_eq!(
+                app.build_structure(name, 99, B, MINE).await.unwrap_err(),
+                "Already building a structure"
+            );
+            if matches!(advance, Advance::Stats) {
+                app.get_galaxy_stats(name, 99).await.unwrap();
+            }
+            assert_eq!(app.save_all().await.unwrap(), 0, "{name}: no-op operations");
+
+            for tick in [COMPLETION, 162] {
+                live.get_details(tick, B, None).unwrap();
+                app.get_galaxy_details(name, tick, B, None).await.unwrap();
+                let galaxies = app.galaxies().lock().await;
+                let state = mine_state(&galaxies[name]);
+                assert_eq!(state, mine_state(&live), "{name}: continuation at {tick}");
+                assert_eq!(
+                    (state.1, state.2),
+                    (1, vec![]),
+                    "{name}: completion at {tick}"
+                );
+                assert_eq!(galaxies[name].systems()[&B].get_current_tick(), tick);
+            }
+            assert_eq!(app.save_all().await.unwrap(), 1);
+            drop(app);
+            db.close().await;
+
+            let db = Database::connect(&url).await.unwrap();
+            let completed = db.load_galaxy(name).await.unwrap().unwrap();
+            assert_eq!(completed.systems()[&A].get_current_tick(), a_tick);
+            assert_eq!(completed.systems()[&B].get_current_tick(), 162);
+            assert_eq!(
+                mine_state(&completed),
+                (mine_state(&live).0, 1, vec![]),
+                "{name}: completed state"
+            );
+            db.close().await;
+        }
     }
 
     #[tokio::test]

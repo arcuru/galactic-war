@@ -1,7 +1,7 @@
 use game_system::EventInfo;
 use indexmap::IndexMap;
 use rand::Rng;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub mod app;
 pub mod app_config;
@@ -49,11 +49,35 @@ pub struct Galaxy {
     /// This is used to ensure that events can only arrive in order
     tick: usize,
 
-    /// Track which systems have changed and need database persistence
-    dirty_systems: std::collections::HashSet<Coords>,
+    dirty: DirtySystems,
+}
 
-    /// Flag indicating if the galaxy needs to be persisted
+#[derive(Debug, Clone, Default)]
+struct DirtySystems {
+    coords: HashSet<Coords>,
     needs_persist: bool,
+}
+
+impl DirtySystems {
+    fn mark(&mut self, coords: Coords) {
+        self.coords.insert(coords);
+        self.needs_persist = true;
+    }
+
+    fn track<T>(
+        &mut self,
+        coords: Coords,
+        system: &mut System,
+        operation: impl FnOnce(&mut System) -> (T, bool),
+    ) -> T {
+        let before = system.get_current_tick();
+        let (result, mutated) = operation(system);
+        // Advancing can change the system even when the operation returns an error.
+        if mutated || system.get_current_tick() != before {
+            self.mark(coords);
+        }
+        result
+    }
 }
 
 /// Production of a system.
@@ -222,10 +246,7 @@ impl Galaxy {
             config,
             systems,
             tick: initial_tick,
-
-            dirty_systems: std::collections::HashSet::new(),
-
-            needs_persist: false,
+            dirty: DirtySystems::default(),
         }
     }
 
@@ -236,19 +257,11 @@ impl Galaxy {
         coords: Coords,
         structure: Option<StructureType>,
     ) -> Result<Details, String> {
-        let _old_tick = self.tick;
         self.update_tick(tick)?;
-
         let system = self.systems.get_mut(&coords).unwrap();
-        let result = system.get_details(tick, &self.config, structure);
-
-        // Mark dirty if tick changed (indicates event processing occurred)
-
-        if self.tick != _old_tick {
-            self.mark_system_dirty(coords);
-        }
-
-        result
+        self.dirty.track(coords, system, |system| {
+            (system.get_details(tick, &self.config, structure), false)
+        })
     }
 
     /// Get a pointer to the Config
@@ -258,28 +271,20 @@ impl Galaxy {
 
     /// Return basic stats about the Galaxy
     pub fn stats(&mut self, tick: usize) -> Result<String, String> {
-        let _old_tick = self.tick;
         self.update_tick(tick)?;
 
         let mut stats = format!("System count: {}\n", self.config.system_count);
-        for (coords, system) in self.systems.iter_mut() {
-            stats.push_str(&format!(
-                "System at {:?} has score {} and metal {}\n",
-                coords,
-                system.score(tick, &self.config),
-                system.metal(tick, &self.config),
-            ));
+        for (&coords, system) in &mut self.systems {
+            self.dirty.track(coords, system, |system| {
+                stats.push_str(&format!(
+                    "System at {:?} has score {} and metal {}\n",
+                    coords,
+                    system.score(tick, &self.config),
+                    system.metal(tick, &self.config),
+                ));
+                ((), false)
+            });
         }
-
-        // Mark all systems dirty if tick changed
-
-        if self.tick != _old_tick {
-            let coords: Vec<_> = self.systems.keys().cloned().collect();
-            for coord in coords {
-                self.mark_system_dirty(coord);
-            }
-        }
-
         Ok(stats)
     }
 
@@ -301,15 +306,11 @@ impl Galaxy {
     ) -> Result<Event, String> {
         self.update_tick(tick)?;
         let system = self.systems.get_mut(&coords).unwrap();
-        let result = system.build(tick, &self.config, structure);
-
-        // Mark for persistence on successful build
-
-        if result.is_ok() {
-            self.mark_system_dirty(coords);
-        }
-
-        result
+        self.dirty.track(coords, system, |system| {
+            let result = system.build(tick, &self.config, structure);
+            let mutated = result.is_ok();
+            (result, mutated)
+        })
     }
 
     /// Update the current tick, and verify we are not going back in time
@@ -321,31 +322,27 @@ impl Galaxy {
         Ok(())
     }
 
-    /// Change tracking methods (only available with db feature)
+    /// Mark a system for persistence.
     pub fn mark_system_dirty(&mut self, coords: Coords) {
-        self.dirty_systems.insert(coords);
-        self.needs_persist = true;
+        self.dirty.mark(coords);
     }
 
-    pub fn get_dirty_systems(&self) -> &std::collections::HashSet<Coords> {
-        &self.dirty_systems
+    pub fn get_dirty_systems(&self) -> &HashSet<Coords> {
+        &self.dirty.coords
     }
 
     pub fn needs_persist(&self) -> bool {
-        self.needs_persist
+        self.dirty.needs_persist
     }
 
     pub fn clear_dirty_flag(&mut self) {
-        self.dirty_systems.clear();
-        self.needs_persist = false;
+        self.dirty.coords.clear();
+        self.dirty.needs_persist = false;
     }
 
     pub fn mark_all_dirty(&mut self) {
-        let coords: Vec<_> = self.systems.keys().cloned().collect();
-        for coord in coords {
-            self.dirty_systems.insert(coord);
-        }
-        self.needs_persist = true;
+        self.dirty.coords.extend(self.systems.keys().copied());
+        self.dirty.needs_persist = true;
     }
 
     /// Replace the systems HashMap (used when loading from database)
