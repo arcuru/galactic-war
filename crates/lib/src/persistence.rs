@@ -6,7 +6,10 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::interval;
 
-use crate::db::Database;
+use crate::db::{Database, PersistenceError};
+
+#[cfg(test)]
+mod tests;
 
 /// Configuration for the persistence manager
 #[derive(Debug, Clone)]
@@ -43,6 +46,7 @@ pub struct PersistenceManager {
     config: PersistenceConfig,
     shutdown_signal: Arc<AtomicBool>,
     galaxies: Weak<Mutex<HashMap<String, Galaxy>>>,
+    write_gate: Arc<Mutex<()>>,
     _shutdown_handle: tokio::task::JoinHandle<()>,
 }
 
@@ -52,8 +56,9 @@ impl PersistenceManager {
         database: Database,
         config: PersistenceConfig,
         galaxies: Weak<Mutex<HashMap<String, Galaxy>>>,
-    ) -> Result<Self, crate::db::PersistenceError> {
+    ) -> Result<Self, PersistenceError> {
         let shutdown_signal = Arc::new(AtomicBool::new(false));
+        let write_gate = Arc::new(Mutex::new(()));
 
         // Start the background persistence worker
         let worker_handle = if config.enabled {
@@ -63,6 +68,7 @@ impl PersistenceManager {
                 config.clone(),
                 shutdown_signal.clone(),
                 worker_galaxies,
+                write_gate.clone(),
             ))
         } else {
             // If persistence is disabled, just spawn a dummy task
@@ -74,6 +80,7 @@ impl PersistenceManager {
             config,
             shutdown_signal,
             galaxies,
+            write_gate,
             _shutdown_handle: worker_handle,
         })
     }
@@ -87,7 +94,8 @@ impl PersistenceManager {
     pub async fn save_all_dirty(
         &self,
         galaxies: &mut HashMap<String, Galaxy>,
-    ) -> Result<usize, crate::db::PersistenceError> {
+    ) -> Result<usize, PersistenceError> {
+        let _write = self.write_gate.lock().await;
         let mut saved_count = 0;
 
         for (galaxy_name, galaxy) in galaxies.iter_mut() {
@@ -114,8 +122,9 @@ impl PersistenceManager {
         &self,
         galaxy_name: &str,
         galaxy: &mut Galaxy,
-    ) -> Result<bool, crate::db::PersistenceError> {
+    ) -> Result<bool, PersistenceError> {
         if galaxy.needs_persist() {
+            let _write = self.write_gate.lock().await;
             self.database.save_galaxy_state(galaxy_name, galaxy).await?;
             galaxy.clear_dirty_flag();
             log::debug!("Manually persisted galaxy: {}", galaxy_name);
@@ -129,7 +138,7 @@ impl PersistenceManager {
     pub async fn load_galaxy(
         &self,
         galaxy_name: &str,
-    ) -> Result<Option<crate::Galaxy>, crate::db::PersistenceError> {
+    ) -> Result<Option<crate::Galaxy>, PersistenceError> {
         let galaxy = self.database.load_galaxy(galaxy_name).await?;
         if galaxy.is_some() {
             log::info!("Loaded galaxy from database: {}", galaxy_name);
@@ -138,15 +147,12 @@ impl PersistenceManager {
     }
 
     /// Check if a galaxy exists in the database
-    pub async fn galaxy_exists_in_db(
-        &self,
-        galaxy_name: &str,
-    ) -> Result<bool, crate::db::PersistenceError> {
+    pub async fn galaxy_exists_in_db(&self, galaxy_name: &str) -> Result<bool, PersistenceError> {
         self.database.galaxy_exists(galaxy_name).await
     }
 
     /// Gracefully shutdown the persistence manager
-    pub async fn shutdown(&self) -> Result<(), crate::db::PersistenceError> {
+    pub async fn shutdown(&self) -> Result<(), PersistenceError> {
         log::info!("Shutting down persistence manager...");
 
         // Signal shutdown to the worker
@@ -181,6 +187,7 @@ impl PersistenceManager {
         config: PersistenceConfig,
         shutdown_signal: Arc<AtomicBool>,
         galaxies_weak: Weak<Mutex<HashMap<String, Galaxy>>>,
+        write_gate: Arc<Mutex<()>>,
     ) {
         let mut save_interval = interval(Duration::from_secs(config.auto_save_interval));
         let mut coalescing_tracker: HashSet<String> = HashSet::new();
@@ -226,12 +233,12 @@ impl PersistenceManager {
                         if now.duration_since(last_coalescing_check) >= Duration::from_millis(config.coalescing_delay_ms) {
                             // Persist all galaxies in the coalescing tracker
                             let galaxies_to_save: Vec<_> = coalescing_tracker.drain().collect();
-                            Self::persist_galaxies_batch(&database, galaxies_to_save, &galaxies_weak).await;
+                            Self::persist_galaxies_batch(&database, galaxies_to_save, &galaxies_weak, &write_gate).await;
                             last_coalescing_check = now;
                         }
                     } else {
                         // Persist immediately without coalescing
-                        Self::persist_galaxies_batch(&database, dirty_galaxies, &galaxies_weak).await;
+                        Self::persist_galaxies_batch(&database, dirty_galaxies, &galaxies_weak, &write_gate).await;
                     }
                 }
                 _ = tokio::time::sleep(Duration::from_millis(100)) => {
@@ -250,6 +257,7 @@ impl PersistenceManager {
         database: &Database,
         galaxy_names: Vec<String>,
         galaxies_weak: &Weak<Mutex<HashMap<String, Galaxy>>>,
+        write_gate: &Mutex<()>,
     ) {
         if galaxy_names.is_empty() {
             return;
@@ -263,25 +271,15 @@ impl PersistenceManager {
         let mut error_count = 0;
 
         for galaxy_name in galaxy_names {
-            let galaxy_to_save = {
-                let galaxies = galaxies_arc.lock().await;
-                galaxies.get(&galaxy_name).cloned() // Clone to release the lock
-            };
-
-            if let Some(galaxy) = galaxy_to_save {
-                match database.save_galaxy_state(&galaxy_name, &galaxy).await {
-                    Ok(_) => {
-                        let mut galaxies = galaxies_arc.lock().await;
-                        if let Some(g) = galaxies.get_mut(&galaxy_name) {
-                            g.clear_dirty_flag();
-                        }
-                        success_count += 1;
-                        log::debug!("Auto-persisted galaxy: {}", galaxy_name);
-                    }
-                    Err(e) => {
-                        error_count += 1;
-                        log::error!("Failed to auto-persist galaxy {}: {}", galaxy_name, e);
-                    }
+            match Self::persist_snapshot(database, &galaxy_name, &galaxies_arc, write_gate).await {
+                Ok(true) => {
+                    success_count += 1;
+                    log::debug!("Auto-persisted galaxy: {}", galaxy_name);
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    error_count += 1;
+                    log::error!("Failed to auto-persist galaxy {}: {}", galaxy_name, e);
                 }
             }
         }
@@ -293,5 +291,34 @@ impl PersistenceManager {
                 error_count
             );
         }
+    }
+
+    async fn persist_snapshot(
+        database: &Database,
+        galaxy_name: &str,
+        galaxies: &Mutex<HashMap<String, Galaxy>>,
+        write_gate: &Mutex<()>,
+    ) -> Result<bool, PersistenceError> {
+        let generation = {
+            let live = galaxies.lock().await;
+            let Some(galaxy) = live.get(galaxy_name).filter(|g| g.needs_persist()) else {
+                return Ok(false);
+            };
+            // Manual/final saves already hold the map. Use the same lock order and
+            // reserve the write slot before cloning, so snapshots cannot commit out of order.
+            let _write = write_gate.lock().await;
+            let snapshot = galaxy.clone();
+            drop(live);
+            database.save_galaxy_state(galaxy_name, &snapshot).await?;
+            snapshot.dirty.generation
+        }; // Release the write slot before taking the map again to acknowledge.
+
+        let mut live = galaxies.lock().await;
+        if let Some(galaxy) = live.get_mut(galaxy_name)
+            && galaxy.dirty.generation == generation
+        {
+            galaxy.clear_dirty_flag();
+        }
+        Ok(true)
     }
 }
