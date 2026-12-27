@@ -44,15 +44,19 @@ fn run(config: &GalaxyConfig, order_mine: bool) -> [Observation; 4] {
     [initial, pending, completed, later]
 }
 
-#[test]
-fn fixed_tick_mine_replay() {
+fn one_site_blitz() -> GalaxyConfig {
     let mut config: GalaxyConfig =
         serde_yaml::from_str(include_str!("../../bin/galaxies/blitz.yaml")).unwrap();
     // Restrict generation to one possible site without changing the Blitz rules.
     config.system_count = 1;
     config.size.x = 0;
     config.size.y = 0;
+    config
+}
 
+#[test]
+fn fixed_tick_mine_replay() {
+    let config = one_site_blitz();
     let first = run(&config, true);
     assert_eq!(first, run(&config, true));
     let [initial, pending, completed, later] = first;
@@ -79,5 +83,40 @@ fn fixed_tick_mine_replay() {
         assert_eq!(observation.mine_level, 0);
         assert!(observation.events.is_empty());
         assert_eq!(observation.metal_production, initial.metal_production);
+    }
+}
+
+#[test]
+fn rejected_mine_order_advances_replay() {
+    let config = one_site_blitz();
+    let start = || {
+        let mut galaxy = Galaxy::new(config.clone(), 0);
+        galaxy.build(0, SITE, MINE).unwrap();
+        galaxy
+    };
+    let before_completion = COMPLETION - 1;
+
+    // A details read would advance the system too, so issue the order first.
+    let mut rejected = start();
+    assert_eq!(
+        rejected.build(before_completion, SITE, MINE).unwrap_err(),
+        "Already building a structure"
+    );
+    let mut read = start();
+    observe(&mut read, before_completion);
+    let omitted = start();
+
+    let [rejected, read, omitted] = [rejected, read, omitted]
+        .map(|mut galaxy| [observe(&mut galaxy, COMPLETION), observe(&mut galaxy, 162)]);
+    assert_eq!(rejected, read);
+    assert_ne!(
+        rejected[0].resources.metal, omitted[0].resources.metal,
+        "omitting the tick-99 input should change metal at Mine completion"
+    );
+    for trace in [rejected, read, omitted] {
+        for (observation, tick) in trace.into_iter().zip([COMPLETION, 162]) {
+            assert_eq!((observation.tick, observation.mine_level), (tick, 1));
+            assert!(observation.events.is_empty());
+        }
     }
 }
