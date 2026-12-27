@@ -394,25 +394,8 @@ impl AppState {
             let mut galaxies = self.galaxies.lock().await;
             if let Some(galaxy) = galaxies.get_mut(galaxy_name) {
                 if let Some(coords) = galaxy.create_user_system(tick) {
-                    // Get galaxy config first (immutable borrow)
-                    let galaxy_config = galaxy.get_config().clone();
-
-                    // Now get mutable system reference
-                    let system = galaxy.systems_mut().get_mut(&coords).unwrap();
-                    let system_info = SystemInfo {
-                        score: system.score(tick, &galaxy_config),
-                        resources: system.get_resources(),
-                        production: system.get_production(tick, &galaxy_config),
-                        structures: {
-                            let mut structures = indexmap::IndexMap::new();
-                            for (name, level) in system.get_structures() {
-                                structures.insert(name, level);
-                            }
-                            structures
-                        },
-                        events: system.get_events().clone(),
-                    };
-                    (coords, system_info)
+                    let system = galaxy.systems.get_mut(&coords).unwrap();
+                    (coords, system.snapshot(tick, &galaxy.config))
                 } else {
                     return Err("Galaxy is full - no space for new systems".to_string());
                 }
@@ -436,6 +419,82 @@ mod tests {
             size: crate::config::GalaxySize { x: 10, y: 10 },
             systems: crate::config::SystemConfig::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn allocated_system_matches_same_tick_details() {
+        use crate::{Resources, StructureType};
+
+        const NAME: &str = "allocation";
+        const INITIAL: usize = 42;
+        const ALLOCATION: usize = 50;
+        let app = AppState::new_test().await.unwrap();
+        let mut rules: GalaxyConfig =
+            serde_yaml::from_str(include_str!("../../bin/galaxies/blitz.yaml")).unwrap();
+        rules.system_count = 0;
+        rules.size = crate::config::GalaxySize { x: 0, y: 0 };
+        app.create_galaxy(NAME, &rules, INITIAL).await.unwrap();
+
+        let (coords, allocated) = app
+            .create_user_system_in_galaxy(NAME, ALLOCATION)
+            .await
+            .unwrap();
+        {
+            let mut galaxies = app.galaxies.lock().await;
+            let galaxy = galaxies.get_mut(NAME).unwrap();
+            assert_eq!(galaxy.get_tick(), INITIAL);
+            assert_eq!(galaxy.systems()[&coords].get_current_tick(), ALLOCATION);
+            assert!(galaxy.needs_persist());
+            assert_eq!(*galaxy.get_dirty_systems(), [coords].into());
+            galaxy.clear_dirty_flag();
+        }
+
+        let Details::System(details) = app
+            .get_galaxy_details(NAME, ALLOCATION, coords, None)
+            .await
+            .unwrap()
+        else {
+            panic!("expected system details");
+        };
+        assert_eq!(details.score, allocated.score);
+        assert_eq!(details.score, 1);
+        assert_eq!(details.resources, allocated.resources);
+        assert_eq!(
+            details.resources,
+            Resources {
+                metal: 225,
+                crew: 200,
+                water: 250,
+            }
+        );
+        assert_eq!(details.production, allocated.production);
+        assert_eq!(
+            details.production,
+            Resources {
+                metal: 6,
+                crew: 5,
+                water: 7,
+            }
+        );
+        assert!(details.structures.iter().eq(allocated.structures.iter()));
+        assert_eq!(
+            details.structures.into_iter().collect::<Vec<_>>(),
+            [
+                (StructureType::Colony, 1),
+                (StructureType::Hatchery, 0),
+                (StructureType::AsteroidMine, 0),
+                (StructureType::WaterHarvester, 0),
+                (StructureType::StorageDepot, 0),
+            ]
+        );
+        assert!(details.events.is_empty() && allocated.events.is_empty());
+
+        let galaxies = app.galaxies.lock().await;
+        let galaxy = &galaxies[NAME];
+        assert_eq!(galaxy.get_tick(), ALLOCATION);
+        assert_eq!(galaxy.systems()[&coords].get_current_tick(), ALLOCATION);
+        assert!(!galaxy.needs_persist());
+        assert!(galaxy.get_dirty_systems().is_empty());
     }
 
     #[tokio::test]

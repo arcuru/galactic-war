@@ -407,17 +407,17 @@ impl System {
             }
             Ok(Details::Structure(details))
         } else {
-            let mut details = SystemInfo {
-                score: self.score(tick, galaxy_config),
-                resources: self.resources,
-                structures: IndexMap::new(),
-                production: self.get_production(tick, galaxy_config),
-                events: self.events.clone(),
-            };
-            for structure in self.structures.iter() {
-                details.structures.insert(structure.name, structure.level);
-            }
-            Ok(Details::System(details.clone()))
+            Ok(Details::System(self.snapshot(tick, galaxy_config)))
+        }
+    }
+
+    pub(super) fn snapshot(&mut self, tick: usize, galaxy_config: &GalaxyConfig) -> SystemInfo {
+        SystemInfo {
+            score: self.score(tick, galaxy_config),
+            resources: self.resources,
+            structures: self.structures.iter().map(|s| (s.name, s.level)).collect(),
+            production: self.get_production(tick, galaxy_config),
+            events: self.events.clone(),
         }
     }
 }
