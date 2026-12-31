@@ -43,6 +43,39 @@ Nix gate therefore does not establish that every locked crate is not yanked.
 GitHub Actions builds and tests the Rust workspace and checks Rust formatting
 and Clippy. It does not run this full Nix gate.
 
+## One-Colony Replay Tests
+
+From the repository root, enter the Nix development shell and run the
+`colony_replay` integration test target:
+
+```sh
+nix develop
+just test --test colony_replay
+```
+
+Nextest should report three passing tests. Each uses a fresh in-memory galaxy
+with Blitz rules and only one possible colony site:
+
+- `fixed_tick_mine_replay`: Repeating the same tick-0 Asteroid Mine order and
+  observations produces the same trace. The order queues construction, then
+  completes at tick 100 with a level-1 Mine and higher metal production. The
+  idle control has no build and no increase in production.
+- `rejected_mine_order_advances_replay`: A second Mine order at tick 99 is
+  rejected because construction is already queued, but still advances the
+  simulation like a details read at that tick. Omitting the tick-99 input
+  changes the metal balance at tick 100 even though the Mine still completes.
+- `same_tick_build_replay_depends_on_input_order`: At tick 0, the first order
+  (Asteroid Mine or Water Harvester) queues and completes, and the second is
+  rejected. Reversing the order changes which structure completes even though
+  the two runs debit the same resources.
+
+To reproduce a trace, a replay consumer needs inputs in order, including reads
+that advance time, and command outcomes to check what was accepted or rejected.
+Ticks alone don't break ties, and a rejected command can still change state.
+Final balances can't tell you which structure was queued or which order failed.
+These tests exercise only the in-memory simulation. They don't test persistence,
+a replay recorder, player-facing replay, or Eidetica integration.
+
 ## Local Server and Player Smoke
 
 Run `just serve` and open <http://127.0.0.1:3050/>. The server binds only to
