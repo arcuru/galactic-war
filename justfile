@@ -61,6 +61,10 @@ coverage:
 smoke:
     cargo test --locked -p galactic-war-bin smoke::player_journey -- --exact
 
+# Opt in to the one-colony Eidetica/SQLite reopen integration test.
+eidetica-reopen:
+    cargo test --locked --manifest-path tools/eidetica-reopen/Cargo.toml --test colony_reopen
+
 # Start the loopback-only dev server (GWAR_PORT=0 selects a free port).
 serve:
     DATABASE_URL="${DATABASE_URL:-sqlite:.cache/galactic-war/dev.db}" \

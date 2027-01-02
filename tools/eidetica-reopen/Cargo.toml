@@ -1,0 +1,19 @@
+[package]
+name = "galactic-war-eidetica-reopen"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dev-dependencies]
+eidetica = { git = "https://github.com/arcuru/eidetica.git", rev = "22f105841bd68ea29f930d9447c7b6c327799207", default-features = false, features = ["sqlite"] }
+galactic-war = { path = "../../crates/lib" }
+serde_yaml = "0.9"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[[test]]
+name = "colony_reopen"
+path = "tests/colony_reopen.rs"
