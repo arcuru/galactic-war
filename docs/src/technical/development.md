@@ -76,6 +76,31 @@ Final balances can't tell you which structure was queued or which order failed.
 These tests exercise only the in-memory simulation. They don't test persistence,
 a replay recorder, player-facing replay, or Eidetica integration.
 
+### Opt-in Eidetica Reopen Test
+
+From the repository root in `nix develop`, run:
+
+```sh
+just eidetica-reopen
+```
+
+The recipe uses a separate Cargo workspace and lockfile under
+`tools/eidetica-reopen/`. The first run may need network access to fetch the
+pinned Eidetica revision and crates. No sibling checkout, server, or credentials
+are needed. This test is not part of `just dev` or CI.
+
+A single writer commits the one-site Blitz initialization and the ordered Mine
+build at tick 0 and details reads at ticks 99, 100 and 162 to an Eidetica DocStore
+in a temporary SQLite database. It stores inputs only, not snapshots or
+outcomes. After dropping the writer handles, the test reopens the database,
+checks the recovered inputs and replays them into a fresh galaxy. It compares
+each step with an in-memory run and checks that removing the tick-99 read
+changes metal at tick 100.
+
+This checks a clean reopen in one process, not crash recovery, sync, multiple
+writers, or recovery after cache loss. The test records are not a production
+replay format and do not change how the server saves games.
+
 ## Local Server and Player Smoke
 
 Run `just serve` and open <http://127.0.0.1:3050/>. The server binds only to
